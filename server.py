@@ -77,27 +77,30 @@ def ensure_model(name):
         if os.path.exists(path): return True  # another thread (e.g. the background prefetch) finished it first
         print("FAILED     %-20s %s" % (name, e)); failed["m:" + name] = time.time() + 600; return False
 
-def horizons(cid, centre):
-    key = (cid, centre)
+def horizons(cid, centre, span):
+    # span = minutes of ephemeris to fetch, starting 5 minutes ago. A short span (~2h) is enough for live position + a
+    # short direction-of-travel track; a span close to a spacecraft's own orbital period draws its full orbit loop.
+    step = 1 if span <= 180 else max(1, span // 300)  # coarser sampling for long spans, so the response stays small
+    key = (cid, centre, span)
     with lock:
         c = cache.get(key)
         if c and time.time() - c[0] < 1800: return c[1]
     t = int(time.time() // 60 * 60) - 300
     fmt = lambda s: time.strftime("%Y-%m-%d %H:%M", time.gmtime(s))
     q = urllib.parse.urlencode({"format": "text", "COMMAND": "'%s'" % cid, "OBJ_DATA": "'NO'", "MAKE_EPHEM": "'YES'", "EPHEM_TYPE": "'VECTORS'",
-        "CENTER": "'500@%s'" % centre, "START_TIME": "'%s'" % fmt(t), "STOP_TIME": "'%s'" % fmt(t + 7800), "STEP_SIZE": "'1 min'",
+        "CENTER": "'500@%s'" % centre, "START_TIME": "'%s'" % fmt(t), "STOP_TIME": "'%s'" % fmt(t + span * 60), "STEP_SIZE": "'%d min'" % step,
         "VEC_TABLE": "'1'", "REF_PLANE": "'ECLIPTIC'", "OUT_UNITS": "'KM-S'", "CSV_FORMAT": "'YES'"})
     txt = fetch(HORIZONS + q).decode("utf8", "ignore")
     m = re.search(r"\$\$SOE(.*?)\$\$EOE", txt, re.S)
     if not m: return None
     rows = [[float(v) for v in l.split(",")[2:5]] for l in m.group(1).strip().splitlines()]
-    r = {"t": t * 1000, "d": 60000, "p": rows}
+    r = {"t": t * 1000, "d": step * 60000, "p": rows}
     with lock: cache[key] = (time.time(), r)
     return r
 
 def one(pair):
-    cid, centre = pair.split(":")
-    try: return cid, horizons(cid, centre)
+    parts = pair.split(":"); cid, centre = parts[0], parts[1]; span = int(parts[2]) if len(parts) > 2 else 130
+    try: return cid, horizons(cid, centre, span)
     except Exception as e: print("horizons failed", cid, e); return cid, None
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -110,7 +113,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if u.path.startswith("/models/") and not ensure_model(urllib.parse.unquote(u.path[len("/models/"):])):
             return self.send_error(404, "model unavailable")
         if u.path == "/api/sc":
-            pairs = [p for p in urllib.parse.parse_qs(u.query).get("q", [""])[0].split(",") if re.fullmatch(r"-?\d+:\d+", p)]
+            pairs = [p for p in urllib.parse.parse_qs(u.query).get("q", [""])[0].split(",") if re.fullmatch(r"-?\d+:\d+(:\d{1,4})?", p)]
             with ThreadPoolExecutor(4) as ex: out = {k: v for k, v in ex.map(one, pairs) if v}
             body = json.dumps(out).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers()

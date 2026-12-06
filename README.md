@@ -1,20 +1,112 @@
 # Orbit Watch
-1. `python server.py`
-2. Open http://localhost:8000  (8k textures by default; add `?lq` for 2k on weak GPUs)
 
-On first run the server downloads and caches, in the background:
-- **`textures/`** — planet and sun textures from Solar System Scope, plus moon photos from the Celestia project (a different
-  free source, since Solar System Scope doesn't publish moon textures). If a Solar System Scope download fails, drop the file
-  in by hand from solarsystemscope.com/textures (names like `2k_mars.jpg`, `2k_saturn_ring_alpha.png`).
-- **`models/`** — real 3D models (`.glb`) for the ISS, Hubble, JWST, Juno, the Mars Reconnaissance Orbiter, Voyager, and the
-  Perseverance rover, from NASA's 3D Resources repository. Every other spacecraft still uses a simplified stand-in shape, since
-  NASA hasn't published a free model for most of them.
-- **`/api/sc`** — live spacecraft positions, proxied from NASA JPL Horizons (browsers can't call it directly).
+A browser-based 3D viewer for the Solar System and the satellites orbiting Earth, with live positions for active
+satellites, debris, and a set of deep-space missions.
 
-**Deploying to Netlify:** Netlify can't run `server.py`. Run it locally once so `textures/` and `models/` are fully populated,
-then commit those two folders alongside `index.html`, `app.js`, and `netlify.toml` — see the Netlify instructions you were
-given separately. The `netlify/functions/sc.js` function replaces the live-spacecraft part of the server; the textures and
-models are served as plain static files instead.
+![status](https://img.shields.io/badge/status-prototype-orange)
 
-Credits: planet/sun textures © Solar System Scope (CC BY 4.0); moon textures via the Celestia project (CC BY-NC-SA); 3D models
-via NASA 3D Resources (public domain); orbit data via CelesTrak; live spacecraft ephemerides via NASA JPL Horizons.
+## Features
+
+- **Earth and its satellites:** live positions for active, brightest, weather, navigation, science and geostationary
+  satellites, plus Starlink and tracked debris from major breakup events. Positions come from CelesTrak TLEs propagated
+  with SGP4.
+- **Solar System:** the Sun and eight planets with photographic textures, city lights and cloud layers on Earth,
+  atmospheric halos, and day/night lighting driven by the real position of the Sun.
+- **Moons and rings:** 19 moons with surface photos, tidally locked to their planets, and Saturn's rings.
+- **Dwarf planets and belts:** Ceres, Pluto, Haumea, Makemake and Eris, plus particle clouds for the asteroid belt and the
+  Kuiper belt (toggle with **Belts**).
+- **Spacecraft:** live positions for about twenty missions from NASA JPL Horizons, including Mars orbiters, Juno, Voyager 1
+  and 2, New Horizons, and missions from ISRO, JAXA and CNSA. Spacecraft with short orbits draw their orbit line.
+- **Surface markers:** rovers and landers on Mars and the Moon, including Curiosity, Perseverance, Zhurong, Chandrayaan-3 and
+  the Apollo 11 site.
+- **Real 3D models:** NASA models for the ISS, Hubble, JWST, Juno, Mars Reconnaissance Orbiter, Voyager and Perseverance.
+  Other spacecraft use a simplified stand-in.
+- **Search:** find satellites, planets, moons, spacecraft, rovers and dwarf planets by name, or jump to any object by NORAD ID.
+
+## Quick start
+
+Requirements: Python 3.8 or newer. No packages to install; the server uses only the standard library.
+
+```bash
+git clone https://github.com/<your-username>/orbit-watch.git
+cd orbit-watch
+python server.py
+```
+
+Then open <http://localhost:8000>.
+
+On first run the server downloads textures and 3D models into `textures/` and `models/` in the background. This takes a few
+minutes and a few hundred MB. Log lines show each download; a `FAILED` line means that file was skipped and the page falls back
+to a lower resolution.
+
+Add `?lq` to the address (for example `http://localhost:8000/?lq`) to use 2K textures on weaker graphics cards.
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Rotate | Drag |
+| Zoom | Scroll wheel, or pinch on touch screens |
+| Select an object | Click it |
+| Search | Type in the search box, then click a result (NORAD IDs jump straight to the object) |
+| Go back to the wider view | Scroll out, or use the **Zoom out** button |
+| Jump to a body | Use the bottom bar or the **Go to** menu |
+
+## Project layout
+
+```
+orbit-watch/
+├── index.html              page layout and styling
+├── app.js                  rendering, orbit maths, UI
+├── server.py               local server: static files, texture/model cache, JPL Horizons proxy
+├── netlify.toml            Netlify configuration
+├── netlify/functions/sc.js JPL Horizons proxy for Netlify
+├── textures/               created at first run (not in the repository)
+└── models/                 created at first run (not in the repository)
+```
+
+## Deploying to Netlify
+
+Netlify serves static files and runs short serverless functions, but not `server.py`.
+
+1. Run `python server.py` locally once so that `textures/` and `models/` are fully populated.
+2. Commit `textures/` and `models/` along with the other files.
+3. Connect the repository in Netlify (**Add new site → Import from Git**). Leave the build command empty; the publish
+   directory is set to `.` in `netlify.toml`.
+
+The spacecraft positions are served by `netlify/functions/sc.js`. Satellite positions around Earth are fetched directly from
+CelesTrak in the browser.
+
+## Data sources and credits
+
+| Data | Source | Licence / terms |
+| --- | --- | --- |
+| Planet and Sun textures | [Solar System Scope](https://www.solarsystemscope.com/textures/) | CC BY 4.0 |
+| Moon textures | [Celestia content](https://github.com/CelestiaProject/CelestiaContent) | CC BY-NC-SA: non-commercial use only |
+| 3D spacecraft models | [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) | Public domain (NASA media guidelines) |
+| Earth satellite orbits (TLEs) | [CelesTrak](https://celestrak.org) | Free for public use |
+| Spacecraft positions | [NASA JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) | Public domain |
+| Orbit shapes, dwarf planets | [JPL Small-Body Database](https://ssd.jpl.nasa.gov/sb/) | Public domain |
+| Satellite metadata | [SatNOGS DB](https://db.satnogs.org) | Open database |
+
+The Celestia moon textures are licensed for non-commercial use. If you deploy this commercially, replace them.
+
+## Known limitations
+
+- Most spacecraft use a generic stand-in model, not the real hardware.
+- Dwarf planets have plain coloured surfaces, and their current positions along the orbit are approximate.
+- The asteroid and Kuiper belts are particle clouds, not individual objects.
+- Only spacecraft with short orbits (Mars and Moon orbiters) get an orbit line. Deep-space and cruise missions do not.
+- Some non-NASA spacecraft IDs were entered without a live check and may not resolve; those entries are silently skipped.
+- Moon-surface features are placed approximately, and tidal locking is modelled, but the exact orientation of each
+  feature has not been checked against selenographic data.
+- Testing has been limited to logic checks and the server; the visuals should be checked in a browser with a real GPU.
+
+## Contributing
+
+Issues and pull requests are welcome. Please run `node --check app.js` and `python -m py_compile server.py` before
+submitting.
+
+## Licence
+
+Code: no licence has been chosen yet. Third-party data and textures are licensed as listed above.

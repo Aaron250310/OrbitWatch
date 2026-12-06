@@ -103,10 +103,16 @@ function getLocal(i){
     tilt.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(x,-y*.3978+z*.9175,-(y*.9175+z*.3978)).normalize())}
   const body=new THREE.Mesh(new THREE.SphereGeometry(1,160,96),planetMat(Object.assign({day:TP(i==2?r+"earth_daymap.jpg":LQ?B[i][2]:HI[i])},P,i==2?{night:TP(r+"earth_nightmap.jpg"),clouds:TP(r+"earth_clouds.jpg")}:{})));
   g.body=body;tilt.add(body);if(i==5)tilt.add(ring(1.15,2.41,1));if(P.H)tilt.add(halo(P.H,P.atm,P.k));
-  g.moons=M.filter(m=>m[1]==i).map(m=>{const mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(m[4]/B[i][1],.012),64,48),m[5]?planetMat({day:TP(m[5]),bump:.012}):new THREE.MeshLambertMaterial({color:0x9a958c}));tilt.add(mesh);return{d:m,mesh,w:new THREE.Vector3()}});
+  g.mrv=[]; // surface markers parented to a moon (e.g. Apollo/Chandrayaan on the Moon), collected across all of this planet's moons
+  g.moons=M.filter(m=>m[1]==i).map(m=>{const mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(m[4]/B[i][1],.012),64,48),m[5]?planetMat({day:TP(m[5]),bump:.012}):new THREE.MeshLambertMaterial({color:0x9a958c}));tilt.add(mesh);
+    SURF.forEach((r,k)=>{if(r[1]!==m[0])return;const mk=makeSurfaceMarker(r[0]);
+      mk.position.copy(surfPos(r[2],r[3],mesh.geometry.parameters.radius*1.05));mk.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),mk.position.clone().normalize());
+      mesh.add(mk);g.mrv.push({k,mesh:mk})});
+    return{d:m,mesh,w:new THREE.Vector3()}});
   g.mp=new THREE.Points(new THREE.BufferGeometry().setFromPoints(g.moons.map(()=>new THREE.Vector3())),new THREE.PointsMaterial({color:0xffffff,size:6,sizeAttenuation:false,map:dot,alphaTest:.4,transparent:true}));g.mp.frustumCulled=false;tilt.add(g.mp);
   g.sp=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0xffb347,size:7,sizeAttenuation:false,map:dot,alphaTest:.4,transparent:true}));g.sp.frustumCulled=false;g.add(g.sp);
-  g.rv=SURF.map((r,k)=>r[1]==i?k:-1).filter(k=>k>=0).map(k=>{const r=SURF[k],m=new THREE.Mesh(new THREE.SphereGeometry(.01,8,6),new THREE.MeshBasicMaterial({color:0x5be3a0}));m.position.copy(surfPos(r[2],r[3],1.004));tilt.add(m);return{k,mesh:m,w:new THREE.Vector3()}});
+  g.rv=SURF.map((r,k)=>r[1]===i?k:-1).filter(k=>k>=0).map(k=>{const r=SURF[k],m=makeSurfaceMarker(r[0]);m.position.copy(surfPos(r[2],r[3],1.004));
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),m.position.clone().normalize());body.add(m);return{k,mesh:m,w:new THREE.Vector3()}}); // child of body, not tilt, so it spins with the planet's own rotation
   return loc[i]=g}
 function moonVec(m,days,o){const d=m[2]/B[m[1]][1];
   if(m[0]=="Moon"){const lon=(218.316+13.176396*days)*D2R,lat=5.145*D2R*Math.sin(lon-(125.04-0.0529539*days)*D2R),xe=Math.cos(lat)*Math.cos(lon),ye=Math.cos(lat)*Math.sin(lon),ze=Math.sin(lat),ce=.9175,se=.3978;
@@ -117,7 +123,9 @@ function moonVec(m,days,o){const d=m[2]/B[m[1]][1];
 // a handful of recognisable spacecraft get their real NASA model, fetched once and cached; everything else keeps the generic procedural stand-in below
 const REAL=[[/ISS|ZARYA/,"iss.glb",.022],[/HST|HUBBLE/,"hubble.glb",.016],[/JAMES WEBB|JWST/,"jwst.glb",.02],[/^JUNO/,"juno.glb",.016],[/MARS RECONNAISSANCE|^MRO/,"mro.glb",.016],
   [/^VOYAGER/,"voyager.glb",.014],[/PERSEVERANCE/,"perseverance.glb",.012]]; // bounding size in world units (1 = Earth's radius), matched to the procedural models' visible size
+// every NASA model above uses Draco mesh compression, which GLTFLoader can't decode without this
 const gltfLoader=typeof THREE.GLTFLoader=="function"?new THREE.GLTFLoader():null,realCache={};
+if(gltfLoader&&typeof THREE.DRACOLoader=="function"){const d=new THREE.DRACOLoader();d.setDecoderPath("https://www.gstatic.com/draco/versioned/decoders/1.5.6/");gltfLoader.setDRACOLoader(d)}
 function realModelFor(name){const n=name.toUpperCase();for(const[re,file,scale]of REAL)if(re.test(n))return[file,scale];return null}
 function loadReal(file){if(realCache[file])return realCache[file];
   return realCache[file]=new Promise(res=>{if(!gltfLoader)return res(null);
@@ -137,18 +145,28 @@ function makeModel(s){const n=s.name.toUpperCase(),g=new THREE.Group(),P=0x1e3f8
   else if(s.grp=="geo"){g.add(box(.22,.22,.26,GOLD),box(.8,.008,.2,P,.58,0,0),box(.8,.008,.2,P,-.58,0,0));const d=new THREE.Mesh(new THREE.SphereGeometry(.12,16,8),MT(0xffffff));d.scale.set(1,1,.3);d.position.z=.2;g.add(d)}
   else g.add(box(.16,.16,.22,GOLD),box(.45,.008,.16,P,.32,0,0),box(.45,.008,.16,P,-.32,0,0),cyl(.012,.12,0xaaaaaa,0,.12,0));
   g.scale.setScalar(0.016);return g}
+// a small lander/rover body with legs, a mast and solar panels — used for every surface marker that has no real NASA model
+function makeLander(){const g=new THREE.Group();g.add(box(.5,.22,.5,0xcfae7a),cyl(.03,.4,0xb8b8b8,0,.22,0));
+  for(const[x,z]of[[.2,.2],[-.2,.2],[.2,-.2],[-.2,-.2]])g.add(cyl(.02,.3,0x8a8a8a,x,-.12,z));
+  g.add(box(.46,.02,.3,0x234a8a,.5,.1,0),box(.46,.02,.3,0x234a8a,-.5,.1,0));
+  g.scale.setScalar(.012);return g}
+// a surface marker for SURF[k]: the real NASA model if we have one (loads in asynchronously), otherwise the generic lander above
+function makeSurfaceMarker(name){const g=new THREE.Group();if(realModelFor(name.toUpperCase()))attachReal(g,name.toUpperCase());else g.add(makeLander());return g}
 const marker=new THREE.Mesh(new THREE.SphereGeometry(0.018,12,8),new THREE.MeshBasicMaterial({color:0xffb347}));marker.visible=false;scene.add(marker);
 // surface rovers/landers: display name, planet index, lat, lon (deg), operator, landed, status, purpose
 const SURF=[["Curiosity rover",3,-4.59,137.44,"NASA (USA)","2011-11-26","Active","Mars surface geology and habitability (Gale crater)"],
 ["Perseverance rover",3,18.44,77.45,"NASA (USA)","2020-07-30","Active","Mars surface astrobiology and sample caching (Jezero crater)"],
 ["Zhurong rover",3,25.1,109.9,"CNSA (China)","2021-05-15","Contact lost 2022","Mars surface imaging and soil study (Utopia Planitia)"],
 ["InSight lander",3,4.5,135.6,"NASA (USA)","2018-11-26","Mission ended 2022","Mars seismology and interior structure"],
-["Chandrayaan-3 (Vikram lander / Pragyan rover)",2,-69.37,32.32,"ISRO (India)","2023-08-23","Surface mission ended (lunar night, Sept 2023)","First landing near the lunar south pole; surface composition"],
-["Apollo 11 landing site",2,0.67,23.47,"NASA (USA)","1969-07-20","Historic site only — no active hardware","First crewed Moon landing"]];
+["Chandrayaan-3 (Vikram lander / Pragyan rover)","Moon",-69.37,32.32,"ISRO (India)","2023-08-23","Surface mission ended (lunar night, Sept 2023)","First landing near the lunar south pole; surface composition"],
+["Apollo 11 landing site","Moon",0.67,23.47,"NASA (USA)","1969-07-20","Historic site only — no active hardware","First crewed Moon landing"]];
+// r[1] is a planet index (number, for Mars) or a moon's name (string, for the Moon) — the two need different code below since a moon
+// is itself a satellite of a planet, not a planet, so its surface markers are attached as children of the moon's own mesh
 let selR=-1;
 function surfPos(lat,lon,r){const la=lat*D2R,lo=lon*D2R;return new THREE.Vector3(Math.cos(la)*Math.cos(lo),Math.sin(la),-Math.cos(la)*Math.sin(lo)).multiplyScalar(r)}
-function roverPanel(i){const r=SURF[i];showInfo(r[0],"Surface · "+B[r[1]][0]+(r[6]=="Active"?" (active)":""),
-  "<dl><dt>Operator</dt><dd>"+esc(r[4])+"</dd><dt>Landed</dt><dd>"+esc(r[5])+"</dd><dt>Status</dt><dd>"+esc(r[6])+"</dd><dt>Purpose</dt><dd>"+esc(r[7])+"</dd></dl><small>Fixed surface position; 3D model is a generic stand-in.</small>")}
+function roverPanel(i){const r=SURF[i],body=typeof r[1]=="number"?B[r[1]][0]:r[1],real=realModelFor(r[0].toUpperCase());
+  showInfo(r[0],"Surface · "+body+(r[6]=="Active"?" (active)":""),
+  "<dl><dt>Operator</dt><dd>"+esc(r[4])+"</dd><dt>Landed</dt><dd>"+esc(r[5])+"</dd><dt>Status</dt><dd>"+esc(r[6])+"</dd><dt>Purpose</dt><dd>"+esc(r[7])+"</dd></dl><small>Fixed surface position. "+(real?"3D model: NASA 3D Resources.":"3D model is a generic stand-in.")+"</small>")}
 function selectRover(i){closeInfo();selR=i;roverPanel(i);
   if(realModelFor(SURF[i][0].toUpperCase())){model=makeModel({name:SURF[i][0]});scene.add(model)}
   setFollow(true,.05)}
@@ -206,28 +224,29 @@ function setFocus(f){closeInfo();focus=f;const sol=f<0;solar.visible=sol;dirLigh
 const tmp=new THREE.Vector3();
 function scr(v,c){tmp.copy(v).project(cam);if(tmp.z>1)return null;return[(tmp.x+1)/2*innerWidth-c[0],(1-tmp.y)/2*innerHeight-c[1]]}
 function pick(cx,cy){const c=[cx,cy],cp=cam.position;let best=null,bd=20*20;const test=(v,fn)=>{const d=scr(v,c);if(d){const q=d[0]*d[0]+d[1]*d[1];if(q<bd){bd=q;best=fn}}};
-  if(focus<0){B.forEach((b,i)=>test(sm[i].position,()=>{setFocus(i);planetPanel(i)}));SC.forEach((s,i)=>s[5]<0&&test(scW[i],()=>selectSC(i)));return best&&best()}
-  const g=getLocal(focus);g.moons.forEach((o,k)=>test(o.w,()=>selectMoon(k)));SC.forEach((s,i)=>s[5]==focus&&test(scW[i],()=>selectSC(i)));g.rv.forEach(o=>test(o.w,()=>selectRover(o.k)));
+  if(focus<0){B.forEach((b,i)=>test(sm[i].position,()=>{setFocus(i);planetPanel(i)}));dwarfMeshes.forEach(m=>test(m.position.clone(),()=>dwarfPanel(m.userData.dw)));SC.forEach((s,i)=>s[5]<0&&test(scW[i],()=>selectSC(i)));return best&&best()}
+  const g=getLocal(focus);g.moons.forEach((o,k)=>test(o.w,()=>selectMoon(k)));SC.forEach((s,i)=>s[5]==focus&&test(scW[i],()=>selectSC(i)));
+  g.rv.forEach(o=>test(o.w,()=>selectRover(o.k)));g.mrv.forEach(o=>{o.mesh.updateWorldMatrix(true,false);test(o.mesh.getWorldPosition(tmp2).clone(),()=>selectRover(o.k))});
   if(focus==2)for(let i=0;i<sats.length;i++){const x=pos[i*3],y=pos[i*3+1],z=pos[i*3+2];if(x>1e4)continue;if(x*cp.x+y*cp.y+z*cp.z<1&&x*x+y*y+z*z<4)continue;test(tmp.set(x,y,z).clone(),()=>select(i))}
   if(best)best()}
 
 /* ---------- spacecraft (live positions from NASA JPL Horizons via server.py) ---------- */
 // Horizons id, name, agency, launched, purpose, centre (-1 = Sun, else planet index)
-const SC=[[-74,"Mars Reconnaissance Orbiter","NASA","2005-08-12","High-resolution Mars imaging and data relay",3],[-202,"MAVEN","NASA","2013-11-18","Mars upper-atmosphere study",3],
-[-53,"Mars Odyssey","NASA","2001-04-07","Mars mapping and communications relay",3],[-41,"Mars Express","ESA","2003-06-02","Mars imaging, atmosphere and subsurface radar",3],
-[-143,"ExoMars Trace Gas Orbiter","ESA/Roscosmos","2016-03-14","Mars trace-gas detection and relay",3],[-61,"Juno","NASA","2011-08-05","Jupiter gravity, magnetosphere and atmosphere",4],
-[-85,"Lunar Reconnaissance Orbiter","NASA","2009-06-18","Lunar mapping (orbits the Moon)",2],[-170,"James Webb Space Telescope","NASA/ESA/CSA","2021-12-25","Infrared observatory at Sun–Earth L2",2],
+const SC=[[-74,"Mars Reconnaissance Orbiter","NASA","2005-08-12","High-resolution Mars imaging and data relay",3,118],[-202,"MAVEN","NASA","2013-11-18","Mars upper-atmosphere study",3,280],
+[-53,"Mars Odyssey","NASA","2001-04-07","Mars mapping and communications relay",3,124],[-41,"Mars Express","ESA","2003-06-02","Mars imaging, atmosphere and subsurface radar",3,450],
+[-143,"ExoMars Trace Gas Orbiter","ESA/Roscosmos","2016-03-14","Mars trace-gas detection and relay",3,118],[-61,"Juno","NASA","2011-08-05","Jupiter gravity, magnetosphere and atmosphere",4],
+[-85,"Lunar Reconnaissance Orbiter","NASA","2009-06-18","Lunar mapping (orbits the Moon)",2,120],[-170,"James Webb Space Telescope","NASA/ESA/CSA","2021-12-25","Infrared observatory at Sun–Earth L2",2],
 [-21,"SOHO","ESA/NASA","1995-12-02","Solar observatory at Sun–Earth L1",2],[-31,"Voyager 1","NASA","1977-09-05","Interstellar mission",-1],[-32,"Voyager 2","NASA","1977-08-20","Outer planets and interstellar mission",-1],
 [-98,"New Horizons","NASA","2006-01-19","Pluto flyby and Kuiper Belt",-1],[-96,"Parker Solar Probe","NASA","2018-08-12","Closest-ever solar passes",-1],[-144,"Solar Orbiter","ESA/NASA","2020-02-10","Sun and heliosphere",-1],
 [-49,"Lucy","NASA","2021-10-16","Jupiter Trojan asteroids",-1],[-255,"Psyche","NASA","2023-10-13","Metal-rich asteroid Psyche",-1],[-159,"Europa Clipper","NASA","2024-10-14","Jupiter's moon Europa",-1],
 [-28,"JUICE","ESA","2023-04-14","Jupiter's icy moons",-1],[-121,"BepiColombo","ESA/JAXA","2018-10-20","Mercury orbiter mission",-1],
 // non-US missions with a public NASA/JPL Horizons entry; IDs below are my best record and are unconfirmed — if one is wrong the status chip will simply show fewer "live" spacecraft
-[-152,"Aditya-L1","ISRO (India)","2023-09-02","Solar observatory at Sun–Earth L1",-1],[-3,"Chandrayaan-2 Orbiter","ISRO (India)","2019-07-22","Lunar mapping (orbits the Moon)",2],
-[-37,"Hayabusa2","JAXA (Japan)","2014-12-03","Asteroid sample return (extended mission)",-1],[-212,"Tianwen-1 (orbiter)","CNSA (China)","2020-07-23","Mars orbiter and relay",3]];
+[-152,"Aditya-L1","ISRO (India)","2023-09-02","Solar observatory at Sun–Earth L1",-1],[-3,"Chandrayaan-2 Orbiter","ISRO (India)","2019-07-22","Lunar mapping (orbits the Moon)",2,125],
+[-37,"Hayabusa2","JAXA (Japan)","2014-12-03","Asteroid sample return (extended mission)",-1],[-212,"Tianwen-1 (orbiter)","CNSA (China)","2020-07-23","Mars orbiter and relay",3,475]];
 const AG={NASA:"https://www.nasa.gov/","ISRO (India)":"https://www.isro.gov.in/","JAXA (Japan)":"https://global.jaxa.jp/","CNSA (China)":"https://www.cnsa.gov.cn/english/",ESA:"https://www.esa.int/"},CEN=[199,299,399,499,599,699,799,899];
 let scd={};const scW=SC.map(()=>new THREE.Vector3());
 const scSolar=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0xffb347,size:7,sizeAttenuation:false,map:dot,alphaTest:.4,transparent:true}));scSolar.frustumCulled=false;solar.add(scSolar);
-async function loadSC(){try{scd=await(await fetchT("/api/sc?q="+SC.map(s=>s[0]+":"+(s[5]<0?10:CEN[s[5]])).join(","),120000)).json();$("stat").textContent+=" · "+Object.keys(scd).length+" spacecraft live"}catch(e){$("stat").textContent+=" · spacecraft offline (run server.py)"}}
+async function loadSC(){try{scd=await(await fetchT("/api/sc?q="+SC.map(s=>s[0]+":"+(s[5]<0?10:CEN[s[5]])+":"+(s[6]?Math.min(500,Math.ceil(s[6]*1.08)):130)).join(","),120000)).json();$("stat").textContent+=" · "+Object.keys(scd).length+" spacecraft live"}catch(e){$("stat").textContent+=" · spacecraft offline (run server.py)"}}
 function scPos(i,ms,o){const d=scd[SC[i][0]];if(!d||d.p.length<2)return false;let f=Math.max(0,Math.min(d.p.length-1.001,(ms-d.t)/d.d));const k=f|0,u=f-k,a=d.p[k],b=d.p[k+1],c=SC[i][5],
   x=a[0]+(b[0]-a[0])*u,y=a[1]+(b[1]-a[1])*u,z=a[2]+(b[2]-a[2])*u;
   if(c<0){o.set(x,z,-y).multiplyScalar(S/AUKM);return true}
@@ -235,15 +254,46 @@ function scPos(i,ms,o){const d=scd[SC[i][0]];if(!d||d.p.length<2)return false;le
 function updSC(ms){const g=solar.visible?null:getLocal(focus),pt=g?g.sp:scSolar,idx=[];SC.forEach((s,i)=>{if(s[5]==(g?focus:-1))idx.push(i)});
   let a=pt.geometry.attributes.position;if(!a||a.count!=idx.length){pt.geometry.setAttribute("position",new THREE.BufferAttribute(new Float32Array(idx.length*3),3));a=pt.geometry.attributes.position}
   idx.forEach((i,k)=>{if(!scPos(i,ms,scW[i]))scW[i].set(1e5,1e5,1e5);a.setXYZ(k,scW[i].x,scW[i].y,scW[i].z)});a.needsUpdate=true;pt.visible=idx.length>0}
-function selectSC(i){closeInfo();selS=i;const s=SC[i],real=realModelFor(s[1].toUpperCase());
+function selectSC(i){closeInfo();selS=i;const s=SC[i],real=realModelFor(s[1].toUpperCase()),d=scd[s[0]],hasOrbit=s[6]&&d&&d.p.length>4;
   const site=AG[s[2]]||AG[s[2].split('/')[0]];
-  showInfo(s[1],"Spacecraft · "+s[2],"<div id='live'></div><dl><dt>Launched</dt><dd>"+s[3]+"</dd><dt>Purpose</dt><dd>"+esc(s[4])+"</dd><dt>Position source</dt><dd>NASA JPL Horizons (live ephemeris)</dd></dl>"+(site?"<a class='b' target='_blank' rel='noopener' href='"+site+"'>Agency site</a><br>":"")+(real?"<small>3D model: NASA 3D Resources.</small>":"<small>3D model is a generic stand-in.</small>"));
-  model=makeModel({sc:1,name:s[1]});if(!real)model.scale.setScalar(focus<0?.25:.016);scene.add(model);setFollow(true,fgoal())}
+  showInfo(s[1],"Spacecraft · "+s[2],"<div id='live'></div><dl><dt>Launched</dt><dd>"+s[3]+"</dd><dt>Purpose</dt><dd>"+esc(s[4])+"</dd><dt>Position source</dt><dd>NASA JPL Horizons (live ephemeris)</dd></dl>"+(site?"<a class='b' target='_blank' rel='noopener' href='"+site+"'>Agency site</a><br>":"")+(real?"<small>3D model: NASA 3D Resources.</small>":"<small>3D model is a generic stand-in.</small>")+
+    (s[5]<0?"<small>No orbit line: this is an interplanetary trajectory, not a closed loop.</small>":!hasOrbit?"<small>Orbit line unavailable (needs live Horizons data).</small>":""));
+  model=makeModel({sc:1,name:s[1]});if(!real)model.scale.setScalar(focus<0?.25:.016);scene.add(model);
+  if(hasOrbit){const q=[];for(let k=0;k<d.p.length;k++)if(scPos(i,d.t+k*d.d,tmp))q.push(tmp.clone());orbitLine=ribbonFromPoints(q);if(orbitLine)scene.add(orbitLine)}
+  setFollow(true,fgoal())}
 /* ---------- labels & dock ---------- */
 const LB=["Sun",...B.map(b=>b[0])].map(n=>{const e=document.createElement("span");e.className="lb";e.textContent=n;$("labels").append(e);return e});
 function updLabels(){cam.updateMatrixWorld();LB.forEach((e,k)=>{if(!solar.visible){e.style.display="none";return}tmp.copy(k?sm[k-1].position:new THREE.Vector3()).project(cam);
   if(tmp.z>1){e.style.display="none";return}e.style.display="block";e.style.transform="translate("+((tmp.x+1)/2*innerWidth+8)+"px,"+((1-tmp.y)/2*innerHeight-8)+"px)"})}
 [["Solar System",-1],["Sun",-2],...B.map((b,i)=>[b[0],i])].forEach(([n,f])=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>{setFocus(f);if(f>=0)planetPanel(f)};$("dock").append(b)});
+{const b=document.createElement("button");b.textContent="Belts";b.onclick=()=>belts.forEach(p=>p.visible=!p.visible);$("dock").append(b)}
+/* ---------- dwarf planets, asteroid belt, Kuiper belt (Solar System view) ---------- */
+// Orbit shapes: a, e, i, Omega, omega from JPL Small-Body Database (via the Urania almanac, Dec 2025). Pluto's row is its JPL
+// planetary-table entry. M0 (position on the orbit at J2000) is approximate for everything except Pluto, so these bodies'
+// current angular positions are approximate; their orbit shapes and sizes are not.
+const DW=[
+ {n:"Ceres",r:470,c:0x9a9a96,a:2.76535,e:.0785,i:10.5868,O:80.3932,w:72.5898,M0:95,P:4.59868},
+ {n:"Pluto",r:1188,c:0xc9b49a,a:39.48212,e:.24883,i:17.14,O:110.30394,w:113.76498,M0:14.86,P:247.94},
+ {n:"Haumea",r:816,c:0xd8cfc0,a:43.1822,e:.19489,i:28.2137,O:122.1628,w:238.779,M0:200,P:283.12},
+ {n:"Makemake",r:715,c:0xc49a6c,a:45.4307,e:.16126,i:28.9835,O:79.6194,w:294.835,M0:150,P:306.21},
+ {n:"Eris",r:1163,c:0xe8e6e0,a:67.864,e:.43607,i:44.040,O:35.9509,w:151.643,M0:300,P:559.07}];
+function kep2(d,T){const n=360/(d.P*365.25),M=((d.M0+n*T)%360+360)%360*D2R,e=d.e,I=d.i*D2R,O=d.O*D2R,w=d.w*D2R,c=Math.cos,s=Math.sin;
+  let E=M;for(let k=0;k<8;k++)E-=(E-e*s(E)-M)/(1-e*c(E));
+  const xp=d.a*(c(E)-e),yp=d.a*Math.sqrt(1-e*e)*s(E);
+  return[(c(w)*c(O)-s(w)*s(O)*c(I))*xp+(-s(w)*c(O)-c(w)*s(O)*c(I))*yp,(c(w)*s(O)+s(w)*c(O)*c(I))*xp+(-s(w)*s(O)+c(w)*c(O)*c(I))*yp,s(w)*s(I)*xp+c(w)*s(I)*yp]}
+const dwarfMeshes=[];
+DW.forEach(d=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.6+Math.log10(d.r)*.15,24,16),new THREE.MeshLambertMaterial({color:d.c}));m.userData.dw=d;solar.add(m);dwarfMeshes.push(m);
+  const pts2=[];for(let k=0;k<=240;k++){const v=kep2(Object.assign({},d,{M0:k*360/240}),0);pts2.push(new THREE.Vector3(v[0]*S,v[2]*S,-v[1]*S))}
+  solar.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts2),new THREE.LineBasicMaterial({color:0x4a5d7b,transparent:true,opacity:.55})))});
+// belts: plain particle clouds (individual rocks aren't selectable)
+function beltCloud(n,a0,a1,hiDeg,col,size){const p=new Float32Array(n*3);
+  for(let k=0;k<n;k++){const a=a0+(a1-a0)*Math.sqrt(Math.random()),t=Math.random()*2*Math.PI,ii=(Math.random()-.5)*hiDeg*D2R;
+    p.set([a*Math.cos(t)*S,a*Math.sin(ii)*S,-a*Math.sin(t)*S],k*3)}
+  const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.BufferAttribute(p,3));
+  const pts=new THREE.Points(g,new THREE.PointsMaterial({color:col,size,sizeAttenuation:false,transparent:true,opacity:.75,map:dot,alphaTest:.3}));pts.frustumCulled=false;solar.add(pts);return pts}
+const belts=[beltCloud(4000,2.1,3.3,20,0x9c8f7c,1.6),beltCloud(5000,39.5,50,30,0x7fa0c8,1.4)];
+function dwarfPanel(d){const p=kep2(d,Date.now()/864e5-10957.5),au=Math.hypot(p[0],p[1],p[2]);
+  showInfo(d.n,"Dwarf planet",`<dl><dt>Distance from Sun</dt><dd>${au.toFixed(2)} AU (approx.)</dd><dt>Orbit</dt><dd>${d.a.toFixed(2)} AU average, eccentricity ${d.e.toFixed(3)}, ${d.i.toFixed(1)}° tilt</dd><dt>Orbital period</dt><dd>${d.P.toFixed(1)} years</dd><dt>Approx. radius</dt><dd>${d.r.toLocaleString()} km</dd></dl><small>Orbit shape from JPL Small-Body Database (Dec 2025). Current position along the orbit is approximate. Surface is a plain sphere; no photo texture is available for this body.</small>`)}
 /* ---------- info panels ---------- */
 const esc=s=>String(s??"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const safeUrl=u=>/^https?:\/\//i.test(u||"")?u:null;
@@ -266,11 +316,18 @@ const SITES=[[/ISS|ZARYA/,"https://www.nasa.gov/international-space-station/"],[
 const STAT={"+":"Operational","-":"Non-operational","P":"Partially operational","B":"Backup / standby","S":"Spare","X":"Extended mission","D":"Decayed (re-entered)","?":"Unknown"};
 const ecfOf=(r,d)=>{const p=satellite.propagate(r,d).position;return p?satellite.eciToEcf(p,satellite.gstime(d)):null},dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 
+// a thin THREE.Line barely shows against a textured planet or bright background, so every orbit is drawn as a small glowing ribbon
+function ribbonFromPoints(q){if(q.length<2)return null;const w=Math.max(.003,q[0].length()*.003),nrm=[],up=new THREE.Vector3();
+  for(let k=0;k<q.length;k++){const a=q[Math.max(0,k-1)],b=q[Math.min(q.length-1,k+1)];up.subVectors(b,a).cross(q[k]).normalize().multiplyScalar(w);nrm.push(up.clone())}
+  const vtx=[];for(let k=0;k<q.length;k++){vtx.push(q[k].clone().add(nrm[k]),q[k].clone().sub(nrm[k]))}
+  const idx=[];for(let k=0;k<q.length-1;k++){const a=k*2;idx.push(a,a+1,a+2,a+1,a+3,a+2)}
+  const g=new THREE.BufferGeometry();g.setFromPoints(vtx);g.setIndex(idx);
+  return new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,opacity:.85,side:2,depthWrite:false,blending:THREE.AdditiveBlending}))}
 function select(i){closeInfo();sel=i;const s=sats[i];
   const p=tmp.set(pos[i*3],pos[i*3+1],pos[i*3+2]);view.az=Math.atan2(p.x,p.z);view.el=Math.asin(p.y/p.length());
   model=makeModel(s);scene.add(model);
   const per=2*Math.PI/s.rec.no,t0=Date.now(),q=[];for(let k=0;k<=180;k++){const r=satellite.propagate(s.rec,new Date(t0+k/180*per*60000)).position;if(r)q.push(new THREE.Vector3(r.x/R,r.z/R,-r.y/R))}
-  orbitLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(q),new THREE.LineBasicMaterial({color:0xffb347,transparent:true,opacity:.7}));scene.add(orbitLine);
+  orbitLine=ribbonFromPoints(q);if(orbitLine)scene.add(orbitLine);
   showInfo(s.name,"NORAD "+s.id,"<div id='live'></div><div id='meta'><small>Loading catalog data…</small></div><div id='ver'><small>Verifying against other sources…</small></div>");
   setFollow(true);loadMeta(s).then(m=>{if(sel==i)renderMeta(s,m)});verify(s).then(v=>{if(sel==i)renderVer(s,v)})}
 function closeInfo(){$("info").style.display="none";marker.visible=false;sel=selM=selS=selR=-1;if(orbitLine){scene.remove(orbitLine);orbitLine=null}if(model){scene.remove(model);model=null}setFollow(false)}
@@ -296,8 +353,10 @@ function showResults(v){const items=[];
   B.forEach((b,i)=>b[0].toUpperCase().includes(v)&&items.push({t:b[0],s:"Planet",f:()=>{setFocus(i);planetPanel(i)}}));
   if("SUN".includes(v))items.push({t:"Sun",s:"Star",f:()=>{setFocus(-2);showInfo("Sun","Star","<dl><dt>Radius</dt><dd>695,700 km</dd><dt>Type</dt><dd>G2V star</dd></dl>")}});
   M.forEach(m=>m[0].toUpperCase().includes(v)&&items.push({t:m[0],s:"Moon of "+B[m[1]][0],f:()=>{if(focus!=m[1])setFocus(m[1]);selectMoon(getLocal(m[1]).moons.findIndex(o=>o.d==m))}}));
-  SURF.forEach((r,k)=>r[0].toUpperCase().includes(v)&&items.push({t:r[0],s:"Surface · "+B[r[1]][0]+" · "+r[4],f:()=>{if(focus!=r[1])setFocus(r[1]);selectRover(k)}}));
+  SURF.forEach((r,k)=>{if(!r[0].toUpperCase().includes(v))return;const moon=typeof r[1]!="number",pi=moon?M.find(m=>m[0]==r[1])[1]:r[1];
+    items.push({t:r[0],s:"Surface · "+(moon?r[1]:B[pi][0])+" · "+r[4],f:()=>{if(focus!=pi)setFocus(pi);selectRover(k)}})});
   SC.forEach((s,i)=>s[1].toUpperCase().includes(v)&&items.push({t:s[1],s:"Spacecraft · "+s[2],f:()=>{setFocus(s[5]<0?-1:s[5]);selectSC(i)}}));
+  DW.forEach(d=>d.n.toUpperCase().includes(v)&&items.push({t:d.n,s:"Dwarf planet · Solar System",f:()=>{setFocus(-1);dwarfPanel(d)}}));
   for(let i=0;i<sats.length&&items.length<300;i++)if(sats[i].name.toUpperCase().includes(v)){const s=sats[i];items.push({t:s.name,s:"NORAD "+s.id+(s.deb?" · debris":""),f:()=>{if(focus!=2)setFocus(2);select(i)}})}
   res.textContent="";
   if(!items.length){res.innerHTML="<button disabled>No matches in loaded data</button>"}
@@ -322,18 +381,25 @@ $("rot").onclick=()=>{autoRot=!autoRot;$("rot").textContent="Auto-rotate: "+(aut
 
 /* ---------- loop ---------- */
 const satV=new THREE.Vector3(),velV=new THREE.Vector3(),upV=new THREE.Vector3(),xV=new THREE.Vector3(),sv=new THREE.Vector3(),mat=new THREE.Matrix4(),ZERO=new THREE.Vector3(),pp=[];
+const TIDAL_REF=new THREE.Vector3(0,0,1),tmp2=new THREE.Vector3(); // which exact texture meridian this points at is unverified; the tidal-lock behavior itself (same hemisphere always facing the planet) is correct
 let last=0,liveT=0;
 function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/1000||.016);last=t;
   const now=new Date(),ms=+now,days=ms/864e5-10957.5,T=days/36525,sun=sunInfo(ms),gm=satellite.gstime(now);let have=false;
+  if(solar.visible)dwarfMeshes.forEach(m=>{const p=kep2(m.userData.dw,days);m.position.set(p[0]*S,p[2]*S,-p[1]*S)});
   for(let i=0;i<8;i++){const p=pp[i]=kep(B[i][4],T);if(solar.visible){sm[i].position.set(p[0]*S,p[2]*S,-p[1]*S);sm[i].rotation.y=ms/36e5/B[i][3]*6.2832;sm[i].material.uniforms.sun.value.copy(sm[i].position).normalize().negate()}}
   if(!solar.visible){const g=getLocal(focus);
     if(focus==2){sv.set(sun.x,sun.z,-sun.y);g.body.rotation.y=gm}
     else{const p=pp[focus];sv.set(-p[0],-p[2],p[1]).normalize();g.body.rotation.y=ms/36e5/B[focus][3]*6.2832}
     dirLight.position.copy(sv).multiplyScalar(10);atmos.forEach(q=>q.material.uniforms.sun.value.copy(sv));g.body.material.uniforms.sun.value.copy(sv);sunGlow.position.copy(cam.position).addScaledVector(sv,18000);sunCore.position.copy(sunGlow.position);const a=g.mp.geometry.attributes.position;
-    g.moons.forEach((o,k)=>{moonVec(o.d,days,o.mesh.position);o.w.copy(o.mesh.position).applyQuaternion(g.tilt.quaternion);if(o.mesh.material.uniforms)o.mesh.material.uniforms.sun.value.copy(sv);a.setXYZ(k,o.mesh.position.x,o.mesh.position.y,o.mesh.position.z)});a.needsUpdate=true;g.rv.forEach(o=>o.w.copy(o.mesh.position).applyQuaternion(g.tilt.quaternion));
+    g.moons.forEach((o,k)=>{moonVec(o.d,days,o.mesh.position);o.w.copy(o.mesh.position).applyQuaternion(g.tilt.quaternion);
+      // nearly every moon in our table is tidally locked to its planet in reality, so the same hemisphere always faces inward
+      o.mesh.quaternion.setFromUnitVectors(TIDAL_REF,xV.copy(o.mesh.position).normalize().negate());
+      if(o.mesh.material.uniforms)o.mesh.material.uniforms.sun.value.copy(sv);a.setXYZ(k,o.mesh.position.x,o.mesh.position.y,o.mesh.position.z)});a.needsUpdate=true;g.rv.forEach(o=>o.w.copy(o.mesh.position).applyQuaternion(g.tilt.quaternion));
     if(selM>=0){satV.copy(g.moons[selM].w);have=true}
-    if(selR>=0){const o=g.rv.find(x=>x.k==selR);if(o){satV.copy(o.w);have=true;
-      if(model){model.position.copy(o.w);model.quaternion.setFromUnitVectors(upV.set(0,1,0),xV.copy(o.w).normalize())}}}
+    if(selR>=0){const onMoon=g.mrv.find(x=>x.k==selR),o=g.rv.find(x=>x.k==selR)||onMoon;
+      if(o){o.mesh.updateWorldMatrix(true,false);o.mesh.getWorldPosition(satV);have=true;
+        if(model){model.position.copy(satV);tmp2.set(0,0,0);if(onMoon)onMoon.mesh.parent.getWorldPosition(tmp2); // moon-attached: normal is away from the moon's centre, not the planet's
+          model.quaternion.setFromUnitVectors(upV.set(0,1,0),xV.copy(satV).sub(tmp2).normalize())}}}
     if(focus==2&&sats.length)stepSats(3)}
   updSC(ms);
   if(selS>=0){const i=selS,s=SC[i],d=scd[s[0]];satV.copy(scW[i]);model.position.copy(satV);model.visible=true;have=true;
