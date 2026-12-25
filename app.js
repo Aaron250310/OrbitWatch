@@ -45,7 +45,7 @@ function kep(p,T){const[a0,a1,e0,e1,i0,i1,l0,l1,w0,w1,o0,o1]=p,a=a0+a1*T,e=e0+e1
   return[(c(om)*c(O)-s(om)*s(O)*c(I))*xp+(-s(om)*c(O)-c(om)*s(O)*c(I))*yp,(c(om)*s(O)+s(om)*c(O)*c(I))*xp+(-s(om)*s(O)+c(om)*c(O)*c(I))*yp,s(om)*s(I)*xp+c(om)*s(I)*yp]}
 /* ---- planet shader: linear-light shading, relief from the texture, atmosphere haze, ocean glint, night lights, cloud shadows, filmic tone-map ---- */
 const VS="varying vec2 u;varying vec3 n,w;void main(){u=uv;n=mat3(modelMatrix)*normal;w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}";
-const PFS=`uniform sampler2D day,night,clouds;uniform vec3 sun,atm;uniform float bump,ak,ns,cl,oc;varying vec2 u;varying vec3 n,w;
+const PFS=`uniform sampler2D day,night,clouds;uniform vec3 sun,atm,center;uniform float bump,ak,ns,cl,oc,radius,atmH,atmK;varying vec2 u;varying vec3 n,w;
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 void main(){
  vec3 Ng=normalize(n),V=normalize(cameraPosition-w),N=Ng;
@@ -64,9 +64,17 @@ void main(){
  col*=mix(1.,mix(.6,1.,pow(mu,.3)),min(ak,1.));
  vec3 nl=ns>.5?lin(texture2D(night,u).rgb)*2.2*(1.-smoothstep(-.12,.06,dg))*(1.-cld*.85):vec3(0.);
  col=col*2.6+nl+alb*(.012+.03*ak)*(atm*.5+.5);
+ if(atmH>0.&&length(cameraPosition-center)<radius+atmH*9.){
+  vec3 ray=normalize(w-cameraPosition),sunDir=normalize(sun),haze=vec3(0.);float rayLength=length(w-cameraPosition),ds=rayLength/16.,hazeTau=0.;
+  for(int i=0;i<16;i++){vec3 samplePos=cameraPosition+ray*(ds*(float(i)+.5)),radial=samplePos-center;float sampleRadius=length(radial),height=sampleRadius-radius;
+   if(height>=0.&&height<atmH*9.){float optical=exp(-height/atmH)*ds/atmH,lightDot=dot(radial/max(sampleRadius,.0001),sunDir),lit=smoothstep(-.2,.2,lightDot);
+    vec3 hazeTint=mix(vec3(1.,.2,.07),atm,smoothstep(-.05,.35,lightDot));float phase=.55+.45*pow(max(dot(-ray,sunDir),0.),2.);
+    haze+=hazeTint*(optical*lit*phase);hazeTau+=optical*lit;}}
+  if(hazeTau>.001)col=mix(col,haze/max(hazeTau,.0001),1.-exp(-hazeTau*atmK*.24));}
  col=vec3(1.)-exp(-col*1.15);gl_FragColor=vec4(pow(col,vec3(1./2.2)),1.);}`;
 function planetMat(o){return new THREE.ShaderMaterial({extensions:{derivatives:true},vertexShader:VS,fragmentShader:PFS,uniforms:{
   day:{value:tex(o.day)},night:{value:tex(o.night||o.day)},clouds:{value:tex(o.clouds||o.day)},sun:{value:new THREE.Vector3(1,0,0)},atm:{value:new THREE.Color(o.atm||0x6fa8ff)},
+  center:{value:new THREE.Vector3()},radius:{value:o.radius||1},atmH:{value:o.H||0},atmK:{value:o.k||0},
   bump:{value:o.bump||0},ak:{value:o.ak||0},ns:{value:o.night?1:0},cl:{value:o.clouds?1:0},oc:{value:o.ocean?1:0}}})}
 const solar=new THREE.Group();scene.add(solar);
 const sunMesh=new THREE.Mesh(new THREE.SphereGeometry(7,32,16),new THREE.MeshBasicMaterial({map:tex(TP("2k_sun.jpg"))}));
@@ -87,10 +95,10 @@ sunGlow.scale.set(12000,12000,1);sunCore.scale.set(1000,1000,1);scene.add(sunGlo
 /* ---------- planet "local" views (planet at radius 1, moons around it) ---------- */
 // soft atmospheric halo outside the disc: density falls off exponentially with altitude, brightens toward the sun, reddens at the terminator
 const atmos=[];
-function halo(H,col,k){const m=new THREE.Mesh(new THREE.SphereGeometry(1+H*9,96,64),new THREE.ShaderMaterial({side:THREE.BackSide,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
- uniforms:{sun:{value:new THREE.Vector3(1,0,0)},col:{value:new THREE.Color(col)},H:{value:H},k:{value:k}},
+function halo(H,col,k,body){const m=new THREE.Mesh(new THREE.SphereGeometry(body.geometry.parameters.radius+H*9,96,64),new THREE.ShaderMaterial({side:THREE.BackSide,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+ uniforms:{sun:{value:new THREE.Vector3(1,0,0)},col:{value:new THREE.Color(col)},H:{value:H},k:{value:k},center:{value:new THREE.Vector3()},radius:{value:body.geometry.parameters.radius}},
  vertexShader:"varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
- fragmentShader:"uniform vec3 sun,col;uniform float H,k;varying vec3 w;void main(){vec3 dir=normalize(w-cameraPosition);vec3 pc=cameraPosition-dir*dot(cameraPosition,dir);float b=length(pc);if(b<1.)discard;float e=exp(-(b-1.)/H),l=dot(normalize(pc),sun),day=smoothstep(-.35,.45,l),fs=pow(max(dot(dir,sun),0.),5.);vec3 tint=mix(vec3(1.,.38,.12),col,smoothstep(-.05,.5,l));gl_FragColor=vec4(tint*e*k*(day*.9+fs*2.5),1.);}"}));atmos.push(m);return m}
+ fragmentShader:"uniform vec3 sun,col,center;uniform float H,k,radius;varying vec3 w;void main(){vec3 dir=normalize(w-cameraPosition),sunDir=normalize(sun);float cameraHeight=length(cameraPosition-center)-radius,rayLength=length(w-cameraPosition);if(cameraHeight<H*9.){float ds=rayLength/16.,litOptical=0.;vec3 scatter=vec3(0.);for(int i=0;i<16;i++){vec3 samplePos=cameraPosition+dir*(ds*(float(i)+.5)),radial=samplePos-center;float sampleRadius=length(radial),height=sampleRadius-radius;if(height>=0.&&height<H*9.){float optical=exp(-height/H)*ds/H,lightDot=dot(radial/max(sampleRadius,.0001),sunDir),lit=smoothstep(-.22,.22,lightDot);vec3 tint=mix(vec3(1.,.2,.07),col,smoothstep(-.08,.32,lightDot));float phase=.55+.45*pow(max(dot(-dir,sunDir),0.),2.);scatter+=tint*(optical*lit*phase);litOptical+=optical*lit;}}float alpha=1.-exp(-litOptical*k*.55);gl_FragColor=vec4(scatter/max(litOptical,.0001),alpha);return;}vec3 origin=cameraPosition-center;float h=dot(origin,dir),c=dot(origin,origin)-radius*radius,disc=h*h-c;if(disc>=0.&&-h-sqrt(disc)>0.)discard;float t=max(-h,0.);vec3 p=origin+dir*t;float b=length(p),e=exp(-max(b-radius,0.)/H),l=dot(normalize(p),sunDir),day=smoothstep(-.35,.45,l),fs=pow(max(dot(dir,sunDir),0.),5.);vec3 tint=mix(vec3(1.,.38,.12),col,smoothstep(-.05,.5,l));gl_FragColor=vec4(tint*e*k*(day*.9+fs*2.5),1.);}"}));m.userData.body=body;atmos.push(m);return m}
 const POLE=[[281.01,61.45],[272.76,67.16],null,[317.68,52.89],[268.06,64.5],[40.59,83.54],[257.31,-15.18],[299.36,43.46]]; // spin-axis RA/Dec (J2000)
 const PRM=[{bump:.02},{ak:1.1,atm:0xffcc88,H:.02,k:1},{ocean:1,night:1,clouds:1,bump:.006,ak:1,atm:0x5f9bff,H:.012,k:.9},{bump:.009,ak:.35,atm:0xd9a07a,H:.01,k:.35},
   {ak:.35,atm:0xcdb593,H:.012,k:.2},{ak:.35,atm:0xd9c08c,H:.012,k:.2},{ak:.6,atm:0x7fdfff,H:.02,k:.7},{ak:.6,atm:0x4a66ff,H:.02,k:.8}];
@@ -102,7 +110,7 @@ function getLocal(i){
   if(POLE[i]){const ra=POLE[i][0]*D2R,de=POLE[i][1]*D2R,x=Math.cos(de)*Math.cos(ra),y=Math.cos(de)*Math.sin(ra),z=Math.sin(de);
     tilt.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(x,-y*.3978+z*.9175,-(y*.9175+z*.3978)).normalize())}
   const body=new THREE.Mesh(new THREE.SphereGeometry(1,160,96),planetMat(Object.assign({day:TP(i==2?r+"earth_daymap.jpg":LQ?B[i][2]:HI[i])},P,i==2?{night:TP(r+"earth_nightmap.jpg"),clouds:TP(r+"earth_clouds.jpg")}:{})));
-  g.body=body;tilt.add(body);if(i==5)tilt.add(ring(1.15,2.41,1));if(P.H)tilt.add(halo(P.H,P.atm,P.k));
+  g.body=body;tilt.add(body);if(i==5)tilt.add(ring(1.15,2.41,1));if(P.H)tilt.add(halo(P.H,P.atm,P.k,body));
   g.mrv=[]; // surface markers parented to a moon (e.g. Apollo/Chandrayaan on the Moon), collected across all of this planet's moons
   g.moons=M.filter(m=>m[1]==i).map(m=>{const mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(m[4]/B[i][1],.012),64,48),m[5]?planetMat({day:TP(m[5]),bump:.012}):new THREE.MeshLambertMaterial({color:0x9a958c}));tilt.add(mesh);
     SURF.forEach((r,k)=>{if(r[1]!==m[0])return;const mk=makeSurfaceMarker(r[0]);
@@ -428,7 +436,9 @@ function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/100
   if(!solar.visible){const g=getLocal(focus);
     if(focus==2){sv.set(sun.x,sun.z,-sun.y);g.body.rotation.y=gm}
     else{const p=pp[focus];sv.set(-p[0],-p[2],p[1]).normalize();g.body.rotation.y=ms/36e5/B[focus][3]*6.2832}
-    dirLight.position.copy(sv).multiplyScalar(10);atmos.forEach(q=>q.material.uniforms.sun.value.copy(sv));g.body.material.uniforms.sun.value.copy(sv);sunGlow.position.copy(cam.position).addScaledVector(sv,18000);sunCore.position.copy(sunGlow.position);const a=g.mp.geometry.attributes.position;
+    dirLight.position.copy(sv).multiplyScalar(10);atmos.forEach(q=>{const b=q.userData.body;b.updateWorldMatrix(true,false);b.getWorldPosition(q.material.uniforms.center.value);
+      q.material.uniforms.radius.value=b.geometry.parameters.radius;q.material.uniforms.sun.value.copy(sv);b.material.uniforms.center.value.copy(q.material.uniforms.center.value);b.material.uniforms.radius.value=b.geometry.parameters.radius});
+    g.body.material.uniforms.sun.value.copy(sv);sunGlow.position.copy(cam.position).addScaledVector(sv,18000);sunCore.position.copy(sunGlow.position);const a=g.mp.geometry.attributes.position;
     g.moons.forEach((o,k)=>{moonVec(o.d,days,o.mesh.position);o.w.copy(o.mesh.position).applyQuaternion(g.tilt.quaternion);
       // nearly every moon in our table is tidally locked to its planet in reality, so the same hemisphere always faces inward
       o.mesh.quaternion.setFromUnitVectors(TIDAL_REF,xV.copy(o.mesh.position).normalize().negate());
