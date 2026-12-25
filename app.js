@@ -54,15 +54,17 @@ vec4 scatter(vec3 ro,vec3 rd,float tMax){
  float groundC=dot(offset,offset)-radius*radius,groundDisc=b*b-groundC;
  if(groundDisc>=0.){float ground=-b-sqrt(groundDisc);if(ground>0.)end=min(end,ground);}
  if(end<=start)return vec4(0.);
- float ds=(end-start)/16.,opticalDepth=0.,shadowWidth=max(.002,H/radius*.25);
+ float ds=(end-start)/32.,opticalDepth=0.,shadowWidth=max(.08,H/radius*4.0);
+ float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
  vec3 radiance=vec3(0.),sunDir=normalize(sun);
- for(int i=0;i<16;i++){
-  vec3 p=ro+rd*(start+(float(i)+.5)*ds),radial=p-center;
+ for(int i=0;i<32;i++){
+  vec3 p=ro+rd*(start+(float(i)+jitter)*ds),radial=p-center;
   float sampleRadius=length(radial),height=max(sampleRadius-radius,0.),density=exp(-height/H);
   float lightDot=dot(radial/max(sampleRadius,.0001),sunDir);
   float horizon=-sqrt(max(1.-radius*radius/(sampleRadius*sampleRadius),0.));
-  float shadow=smoothstep(horizon-shadowWidth,horizon+shadowWidth,lightDot),optical=density*ds/H*shadow;
-  vec3 sampleColor=mix(vec3(1.,.2,.07),scatterColor,smoothstep(-.05,.35,lightDot));
+  float shadow=smoothstep(horizon-shadowWidth,horizon+shadowWidth,lightDot),sunlight=smoothstep(-.1,.25,lightDot),optical=density*ds/H*shadow*sunlight;
+  float sunset=1.-smoothstep(0.,.12,abs(lightDot));
+  vec3 sampleColor=mix(scatterColor,vec3(1.,.45,.25),sunset);
   float phase=.55+.45*pow(max(dot(-rd,sunDir),0.),2.);
   radiance+=sampleColor*(optical*phase);opticalDepth+=optical;
  }
