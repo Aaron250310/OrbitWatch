@@ -34,6 +34,9 @@ a{color:var(--sat)}
 small{color:var(--mut)}
 #dock{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 24px)}
 #dock button{padding:5px 10px;background:rgba(13,21,34,.85)}
+#joy{display:none;position:fixed;z-index:2;left:24px;bottom:24px;width:112px;height:112px;border:1px solid #7890b5;border-radius:50%;background:rgba(13,21,34,.55);touch-action:none}
+#joy:before{content:"";position:absolute;inset:18px;border:1px solid rgba(120,144,181,.35);border-radius:50%}
+#stick{position:absolute;left:50%;top:50%;width:42px;height:42px;border:1px solid #9cb4dc;border-radius:50%;background:rgba(92,200,255,.5);transform:translate(-50%,-50%);pointer-events:none}
 .lb{position:fixed;left:0;top:0;pointer-events:none;color:#cfe0ff;font-size:12px;text-shadow:0 0 4px #000;display:none;white-space:nowrap}
 #cr{position:fixed;bottom:2px;right:8px;font-size:11px;color:var(--mut)}
 </style>
@@ -65,11 +68,13 @@ small{color:var(--mut)}
   </select>
   <input id="q" placeholder="Search name · NORAD ID + Enter" aria-label="Search">
   <button id="rot">Auto-rotate: on</button>
+  <button id="free" title="F to toggle · WASD move · Q/E down/up · drag to look · wheel adjusts speed · Shift boost">Free camera: off</button>
   <button id="glb">Globe view</button>
+  <span class="chip" id="freeHint" style="display:none">WASD/QE · drag to look · wheel speed · Shift boost</span>
   <span class="chip" id="stat">Loading…</span>
   <span class="chip" id="sun">Sun: …</span>
 </div>
-<div id="res"></div><div id="labels"></div><div id="dock"></div><div id="cr">Textures © Solar System Scope (CC BY 4.0) · Orbits: NASA/JPL · Satellites: CelesTrak</div>
+<div id="res"></div><div id="labels"></div><div id="dock"></div><div id="joy" aria-label="Free-camera movement joystick"><div id="stick"></div></div><div id="cr">Textures © Solar System Scope (CC BY 4.0) · Orbits: NASA/JPL · Satellites: CelesTrak</div>
 <aside id="info" aria-live="polite"><button id="x" aria-label="Close">×</button><div id="ib"></div></aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>

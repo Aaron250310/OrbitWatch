@@ -174,14 +174,52 @@ function selectRover(i){closeInfo();selR=i;roverPanel(i);
 
 /* ---------- camera ---------- */
 const view={az:.6,el:.35,dist:3.2,goal:3.2,t:new THREE.Vector3()},el=renderer.domElement,ptrs=new Map();let moved=0;
+const freePos=new THREE.Vector3(),freeVelocity=new THREE.Vector3(),freeForward=new THREE.Vector3(),freeRight=new THREE.Vector3(),freeMove=new THREE.Vector3(),freeDesired=new THREE.Vector3(),freeStep=new THREE.Vector3(),freeCenter=new THREE.Vector3(),freeHitCenter=new THREE.Vector3(),freeNormal=new THREE.Vector3();
+const freeKeys=new Set(),freeBtn=$("free"),freeHint=$("freeHint"),joy=$("joy"),stick=$("stick");
+let freeMode=false,freeYaw=0,freePitch=0,freeSpeed=.7,joyX=0,joyY=0,joyId=null;
 el.addEventListener("pointerdown",e=>{el.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,e);moved=0;autoPause=true});
 el.addEventListener("pointermove",e=>{const p=ptrs.get(e.pointerId);if(!p)return;
-  if(ptrs.size==1){const k=.005*(follow?1:Math.min(1,view.dist/3));view.az-=(e.clientX-p.clientX)*k;view.el=Math.max(-1.5,Math.min(1.5,view.el+(e.clientY-p.clientY)*k))}
-  else if(ptrs.size==2){const o=[...ptrs.values()].find(q=>q.pointerId!=e.pointerId);zoom(Math.hypot(p.clientX-o.clientX,p.clientY-o.clientY)/Math.hypot(e.clientX-o.clientX,e.clientY-o.clientY))}
+  if(ptrs.size==1){if(freeMode){freeYaw-=(e.clientX-p.clientX)*.004;freePitch=Math.max(-1.5,Math.min(1.5,freePitch-(e.clientY-p.clientY)*.004))}
+    else{const k=.005*(follow?1:Math.min(1,view.dist/3));view.az-=(e.clientX-p.clientX)*k;view.el=Math.max(-1.5,Math.min(1.5,view.el+(e.clientY-p.clientY)*k))}}
+  else if(ptrs.size==2&&!freeMode){const o=[...ptrs.values()].find(q=>q.pointerId!=e.pointerId);zoom(Math.hypot(p.clientX-o.clientX,p.clientY-o.clientY)/Math.hypot(e.clientX-o.clientX,e.clientY-o.clientY))}
   moved+=Math.abs(e.clientX-p.clientX)+Math.abs(e.clientY-p.clientY);ptrs.set(e.pointerId,e)});
-el.addEventListener("pointerup",e=>{if(ptrs.size==1&&moved<6)pick(e.clientX,e.clientY);ptrs.delete(e.pointerId);autoPause=false});
-el.addEventListener("pointercancel",e=>ptrs.delete(e.pointerId));
-el.addEventListener("wheel",e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.001))},{passive:false});
+el.addEventListener("pointerup",e=>{if(!freeMode&&ptrs.size==1&&moved<6)pick(e.clientX,e.clientY);ptrs.delete(e.pointerId);autoPause=false});
+el.addEventListener("pointercancel",e=>{ptrs.delete(e.pointerId);if(!ptrs.size)autoPause=false});
+el.addEventListener("wheel",e=>{e.preventDefault();if(freeMode){freeSpeed=Math.max(.05,Math.min(20,freeSpeed*Math.exp(-e.deltaY*.001)));updateFreeHint()}else zoom(Math.exp(e.deltaY*.001))},{passive:false});
+function setFreeCamera(on){
+  if(on===freeMode)return;
+  if(on){if(!last){cam.position.set(Math.sin(view.az)*Math.cos(view.el)*view.dist,Math.sin(view.el)*view.dist,Math.cos(view.az)*Math.cos(view.el)*view.dist).add(view.t);cam.lookAt(view.t)}
+    if(follow)setFollow(false);freePos.copy(cam.position);cam.getWorldDirection(freeForward);freeYaw=Math.atan2(-freeForward.x,-freeForward.z);freePitch=Math.asin(THREE.MathUtils.clamp(freeForward.y,-1,1));freeVelocity.set(0,0,0);freeMode=true}
+  else{freeForward.set(-Math.sin(freeYaw)*Math.cos(freePitch),Math.sin(freePitch),-Math.cos(freeYaw)*Math.cos(freePitch));
+    const d=Math.max(.01,view.dist);view.t.copy(freePos).addScaledVector(freeForward,d);view.az=Math.atan2(-freeForward.x,-freeForward.z);view.el=Math.asin(THREE.MathUtils.clamp(-freeForward.y,-1,1));view.dist=view.goal=d;freeMode=false}
+  document.body.classList.toggle("freecam",freeMode);freeBtn.textContent="Free camera: "+(freeMode?"on":"off");
+  updateFreeHint();freeHint.style.display=freeMode?"inline-block":"none";joy.style.display=freeMode&&(navigator.maxTouchPoints>0||"ontouchstart" in window)?"block":"none";
+  freeKeys.clear();joyX=joyY=0;stick.style.transform="translate(-50%,-50%)";
+}
+function updateFreeHint(){freeHint.textContent="WASD/QE · drag to look · speed "+freeSpeed.toFixed(1)+"x · Shift boost"}
+freeBtn.addEventListener("click",()=>setFreeCamera(!freeMode));
+function isTyping(target){return target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))}
+addEventListener("keydown",e=>{
+  if(isTyping(e.target))return;
+  if(e.key.toLowerCase()=="f"){if(!e.repeat)setFreeCamera(!freeMode);e.preventDefault();return}
+  if(!freeMode)return;
+  if(["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight"].includes(e.code)){freeKeys.add(e.code);e.preventDefault()}
+});
+addEventListener("keyup",e=>freeKeys.delete(e.code));
+addEventListener("blur",()=>{freeKeys.clear();joyX=joyY=0;autoPause=false});
+function moveJoystick(e){const r=joy.getBoundingClientRect(),radius=r.width/2-21,dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),length=Math.hypot(dx,dy),scale=length>radius?radius/length:1;
+  joyX=dx*scale/radius;joyY=-dy*scale/radius;stick.style.transform="translate("+joyX*radius+"px,"+-joyY*radius+"px) translate(-50%,-50%)"}
+joy.addEventListener("pointerdown",e=>{if(!freeMode)return;joyId=e.pointerId;joy.setPointerCapture(e.pointerId);moveJoystick(e);e.preventDefault()});
+joy.addEventListener("pointermove",e=>{if(e.pointerId===joyId)moveJoystick(e)});
+function releaseJoystick(e){if(e.pointerId!==joyId)return;joyId=null;joyX=joyY=0;stick.style.transform="translate(-50%,-50%)"}
+joy.addEventListener("pointerup",releaseJoystick);joy.addEventListener("pointercancel",releaseJoystick);
+function eachFreeSphere(fn){
+  if(solar.visible){fn(sunMesh,7);sm.forEach(m=>fn(m,m.geometry.parameters.radius));dwarfMeshes.forEach(m=>fn(m,m.geometry.parameters.radius))}
+  else{const g=loc[focus];if(g&&g.visible){fn(g.body,1);g.moons.forEach(o=>fn(o.mesh,o.mesh.geometry.parameters.radius))}}
+}
+function freeSurfaceDistance(position){let nearest=Infinity;
+  eachFreeSphere((mesh,radius)=>{mesh.updateWorldMatrix(true,false);mesh.getWorldPosition(freeCenter);nearest=Math.min(nearest,Math.max(0,position.distanceTo(freeCenter)-radius))});
+  return nearest===Infinity?100:nearest}
 const zoom=f=>{const lim=focus==2?400:150;if(!follow&&focus>=0&&f>1&&view.goal>=lim*.97){setFocus(-1);return} // zooming out far enough leaves the planet for the Solar System
   view.goal=follow?Math.max(.02,Math.min(40,view.goal*f)):focus<0?Math.max(3,Math.min(6000,view.goal*f)):Math.max(1.15,Math.min(lim,view.goal*f))};
 addEventListener("resize",()=>{renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
@@ -409,14 +447,33 @@ function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/100
     if(r.position){satV.set(r.position.x/R,r.position.z/R,-r.position.y/R);velV.set(r.velocity.x,r.velocity.z,-r.velocity.y).normalize();
       upV.copy(satV).normalize();velV.addScaledVector(upV,-velV.dot(upV)).normalize();xV.crossVectors(upV,velV);
       mat.makeBasis(xV,upV,velV);model.quaternion.setFromRotationMatrix(mat);model.position.copy(satV);marker.position.copy(satV);
-      model.visible=view.dist<.5;marker.visible=!model.visible;have=true;
+      model.visible=freeMode?freePos.distanceTo(satV)<.5:view.dist<.5;marker.visible=!model.visible;have=true;
       if(t-liveT>500){liveT=t;const g=satellite.eciToGeodetic(r.position,gm),v=r.velocity,p=r.position,d=p.x*sun.x+p.y*sun.y+p.z*sun.z,sh=d<0&&Math.sqrt(p.x*p.x+p.y*p.y+p.z*p.z-d*d)<R;
         $("live").innerHTML="<dl><dt>Position</dt><dd>"+fmtLL(satellite.degreesLat(g.latitude),satellite.degreesLong(g.longitude))+"</dd><dt>Altitude</dt><dd>"+g.height.toFixed(0)+" km</dd><dt>Speed</dt><dd>"+Math.hypot(v.x,v.y,v.z).toFixed(2)+" km/s</dd><dt>Sunlight</dt><dd>"+(sh?"In Earth's shadow":"In sunlight")+"</dd><dt>Location source</dt><dd>CelesTrak TLE + SGP4 (live)</dd></dl>"}}
     else $("live").innerHTML="<span class='bad'>Orbit data has expired for this object.</span>"}
   if(t-liveT>1000&&sel<0){liveT=t;$("sun").textContent="Sun overhead: "+fmtLL(sun.lat,sun.lon)}
-  if(autoRot&&!autoPause&&!have)view.az+=dt*.05;
-  view.t.lerp(follow&&have?satV:ZERO,Math.min(1,dt*(follow?6:4)));view.dist+=(view.goal-view.dist)*Math.min(1,dt*4);
-  const nd=Math.max(.0005,view.dist*.002);if(Math.abs(cam.near-nd)>nd*.1){cam.near=nd;cam.updateProjectionMatrix()}
-  cam.position.set(Math.sin(view.az)*Math.cos(view.el)*view.dist,Math.sin(view.el)*view.dist,Math.cos(view.az)*Math.cos(view.el)*view.dist).add(view.t);
-  cam.lookAt(view.t);stars.position.copy(cam.position);sky.position.copy(cam.position);updLabels();renderer.render(scene,cam)}
+  let nd;
+  if(freeMode){
+    freeForward.set(-Math.sin(freeYaw)*Math.cos(freePitch),Math.sin(freePitch),-Math.cos(freeYaw)*Math.cos(freePitch));freeRight.set(Math.cos(freeYaw),0,-Math.sin(freeYaw));
+    const forward=(freeKeys.has("KeyW")?1:0)-(freeKeys.has("KeyS")?1:0)+joyY,lateral=(freeKeys.has("KeyD")?1:0)-(freeKeys.has("KeyA")?1:0)+joyX,vertical=(freeKeys.has("KeyE")?1:0)-(freeKeys.has("KeyQ")?1:0);
+    freeMove.copy(freeForward).multiplyScalar(forward).addScaledVector(freeRight,lateral);freeMove.y+=vertical;
+    if(freeMove.lengthSq()>1)freeMove.normalize();
+    const surface=freeSurfaceDistance(freePos),boost=freeKeys.has("ShiftLeft")||freeKeys.has("ShiftRight")?4:1;
+    freeDesired.copy(freeMove).multiplyScalar(freeSpeed*(.15+Math.min(80,surface)*.35)*boost);freeVelocity.lerp(freeDesired,1-Math.exp(-8*dt));
+    freeStep.copy(freeVelocity).multiplyScalar(dt);const stepSq=freeStep.lengthSq();
+    if(stepSq>1e-10){let hit=1;
+      eachFreeSphere((mesh,radius)=>{mesh.updateWorldMatrix(true,false);mesh.getWorldPosition(freeCenter);freeNormal.subVectors(freePos,freeCenter);
+        const safe=radius+.015,c=freeNormal.lengthSq()-safe*safe;if(c<=0)return;const b=freeNormal.dot(freeStep),disc=b*b-stepSq*c;if(b>=0||disc<0)return;
+        const t=(-b-Math.sqrt(disc))/stepSq;if(t>=0&&t<hit){hit=t;freeHitCenter.copy(freeCenter)}});
+      if(hit<1){freePos.addScaledVector(freeStep,Math.max(0,hit-.015/Math.sqrt(stepSq)));freeNormal.subVectors(freePos,freeHitCenter).normalize();
+        const inward=freeVelocity.dot(freeNormal);if(inward<0)freeVelocity.addScaledVector(freeNormal,-inward)}
+      else freePos.add(freeStep)}
+    cam.position.copy(freePos);cam.rotation.order="YXZ";cam.rotation.set(freePitch,freeYaw,0,"YXZ");nd=Math.max(.0005,Math.min(.05,surface*.02));
+  }else{
+    if(autoRot&&!autoPause&&!have)view.az+=dt*.05;
+    view.t.lerp(follow&&have?satV:ZERO,Math.min(1,dt*(follow?6:4)));view.dist+=(view.goal-view.dist)*Math.min(1,dt*4);
+    nd=Math.max(.0005,view.dist*.002);cam.position.set(Math.sin(view.az)*Math.cos(view.el)*view.dist,Math.sin(view.el)*view.dist,Math.cos(view.az)*Math.cos(view.el)*view.dist).add(view.t);
+    cam.lookAt(view.t)}
+  if(Math.abs(cam.near-nd)>nd*.1){cam.near=nd;cam.updateProjectionMatrix()}
+  stars.position.copy(cam.position);sky.position.copy(cam.position);updLabels();renderer.render(scene,cam)}
 setFocus(2);loadKeys("visual").then(()=>{requestAnimationFrame(frame);loadSC()});
