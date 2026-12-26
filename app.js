@@ -124,29 +124,62 @@ void main(){float cover=smoothstep(.08,.5,texture2D(clouds,u).r),dg=dot(normaliz
 function earthCloudShell(map){const m=new THREE.Mesh(new THREE.SphereGeometry(1.004,160,96),new THREE.ShaderMaterial({vertexShader:VS,fragmentShader:CLOUD_FS,transparent:true,depthWrite:false,
  uniforms:{clouds:{value:map},sun:{value:new THREE.Vector3(1,0,0)}}}));
  m.raycast=()=>{};return m}
-const AURORA_VS=`varying vec2 vUv;varying vec3 vWorldNormal;void main(){vUv=uv;vWorldNormal=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
-const AURORA_FS=`uniform vec3 sun;uniform float time,upperShell;varying vec2 vUv;varying vec3 vWorldNormal;
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}
-float oval(float angle,float lon,float t,float n){float edge=radians(20.)+radians(2.2)*sin(lon*4.+t*.11)+radians(1.2)*sin(lon*9.-t*.17)+(n-.5)*radians(1.8);return 1.-smoothstep(radians(2.6),radians(5.2),abs(angle-edge));}
+const AURORA_NOISE=`float hash2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash2(i),hash2(i+vec2(1.,0.)),f.x),mix(hash2(i+vec2(0.,1.)),hash2(i+vec2(1.,1.)),f.x),f.y);}`;
+const AURORA_VS=`uniform vec3 pole,tangentA,tangentB;uniform float time,baseAngle,ribbonWidth,seed;
+varying vec2 vUv;varying vec3 vWorldNormal,vWorldPosition;
+${AURORA_NOISE}
 void main(){
- float lat=(.5-vUv.y)*3.14159265,lon=(vUv.x-.5)*6.2831853;
- vec3 geo=vec3(cos(lat)*cos(lon),sin(lat),-cos(lat)*sin(lon));
- vec3 north=vec3(cos(radians(80.7))*cos(radians(-72.7)),sin(radians(80.7)),-cos(radians(80.7))*sin(radians(-72.7)));
- float n=noise(vec2(lon*2.7+time*.04,lat*4.3-time*.025));
- float band=max(oval(acos(clamp(dot(geo,north),-1.,1.)),lon,time,n),oval(acos(clamp(dot(geo,-north),-1.,1.)),lon,time+1.4,n));
- float flow=noise(vec2(vUv.x*13.+time*.13,vUv.y*10.-time*.08));
- float ray=pow(max(0.,.5+.5*cos((vUv.x*240.+(flow-.5)*5.+time*1.2)*6.2831853)),10.);
- float curtain=mix(.16,1.,ray)*(.62+.55*flow);
- float sunDot=dot(normalize(vWorldNormal),normalize(sun)),night=1.-smoothstep(-.16,.09,sunDot);
- float strength=band*curtain*night*(.72+.62*max(-sunDot,0.));
- float top=smoothstep(.55,1.,ray*flow);
- vec3 color=mix(vec3(.12,.95,.48),vec3(.62,.16,.55),upperShell*(.1+.38*top));
- gl_FragColor=vec4(color,strength*(upperShell>.5?.16:.22));
+ vUv=uv;float phase=vUv.x*6.2831853;vec2 loop=vec2(cos(phase),sin(phase));
+ float broad=noise2(loop*3.1+vec2(seed,time*.018)),fold=noise2(loop*6.7+vec2(seed*2.3,-time*.013));
+ float widthNoise=.55+.8*noise2(loop*4.2+vec2(seed*1.7,time*.011));
+ float angle=baseAngle+(broad-.5)*.075+(fold-.5)*.035+(vUv.y-.5)*ribbonWidth*widthNoise;
+ vec3 radial=normalize(pole*cos(angle)+(tangentA*cos(phase)+tangentB*sin(phase))*sin(angle));
+ vec3 localPosition=radial*(1.015+.035*vUv.y);
+ vec4 worldPosition=modelMatrix*vec4(localPosition,1.);
+ vWorldNormal=normalize(mat3(modelMatrix)*radial);vWorldPosition=worldPosition.xyz;
+ gl_Position=projectionMatrix*viewMatrix*worldPosition;
 }`;
-function auroraShell(radius,body,upper){const m=new THREE.Mesh(new THREE.SphereGeometry(radius,192,128),new THREE.ShaderMaterial({vertexShader:AURORA_VS,fragmentShader:AURORA_FS,
-  transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,uniforms:{sun:{value:body.material.uniforms.sun.value},time:{value:0},upperShell:{value:upper?1:0}}}));
-  m.raycast=()=>{};return m}
+const AURORA_FS=`uniform vec3 sun;uniform float time,seed;varying vec2 vUv;varying vec3 vWorldNormal,vWorldPosition;
+${AURORA_NOISE}
+void main(){
+ float phase=vUv.x*6.2831853,height=vUv.y;vec2 loop=vec2(cos(phase),sin(phase));
+ vec2 warp=vec2(noise2(loop*2.4+vec2(seed,time*.009)),noise2(loop*2.4+vec2(seed+4.1,-time*.008)))-.5;
+ vec2 patchQ=loop*3.4+vec2(height*1.7,seed)+warp*.9;
+ float broad=noise2(patchQ);
+ vec2 detailQ=loop*12.+vec2(height*2.7+seed,time*.018)+warp*1.4;
+ float detail=noise2(detailQ),detailFade=1.-smoothstep(.1,.42,max(fwidth(detailQ.x),fwidth(detailQ.y)));
+ vec2 rayQ=loop*vec2(22.,7.)+vec2(height*2.2+seed,time*.015)+warp*1.6;
+ float rays=noise2(rayQ),rayFade=1.-smoothstep(.1,.42,max(fwidth(rayQ.x),fwidth(rayQ.y)));
+ float patchMask=smoothstep(.48,.73,broad+(detail-.5)*.18*detailFade);
+ float sunDot=dot(normalize(vWorldNormal),normalize(sun)),night=1.-smoothstep(-.17,.08,sunDot);
+ vec3 viewDir=normalize(cameraPosition-vWorldPosition);
+ float facing=abs(dot(normalize(vWorldNormal),viewDir)),edgeFade=smoothstep(.025,.2,facing);
+ float distanceFade=smoothstep(.025,.085,length(cameraPosition-vWorldPosition));
+ float lower=smoothstep(0.,.12,height),upper=1.-smoothstep(.77,1.,height);
+ float rise=smoothstep(.25,.78,height);
+ vec3 color=mix(vec3(.1,.86,.4),vec3(.48,.13,.48),rise*.58);
+ float glow=patchMask*(.84+.18*smoothstep(.46,.78,rays)*rayFade)*night*edgeFade*distanceFade*lower*upper*(.78+.42*max(-sunDot,0.));
+ gl_FragColor=vec4(color,glow*.24);
+}`;
+function auroraRibbon(body,poleSign,index){
+ const north=surfPos(80.7,-72.7,1),pole=north.multiplyScalar(poleSign),ref=new THREE.Vector3(0,0,1);
+ const tangentA=new THREE.Vector3().crossVectors(ref,pole).normalize(),tangentB=new THREE.Vector3().crossVectors(pole,tangentA).normalize();
+ const segments=256,rows=12,cols=segments+1,positions=new Float32Array(cols*(rows+1)*3),uvs=new Float32Array(cols*(rows+1)*2),indices=[];
+ const baseAngle=[15.5,20.5,25.5][index]*D2R,ribbonWidth=(2.4+index*.25)*D2R;
+ for(let y=0;y<=rows;y++)for(let x=0;x<=segments;x++){
+   const u=x/segments,v=y/rows,phase=u*Math.PI*2,angle=baseAngle;
+   const radial=pole.clone().multiplyScalar(Math.cos(angle)).addScaledVector(tangentA,Math.sin(angle)*Math.cos(phase)).addScaledVector(tangentB,Math.sin(angle)*Math.sin(phase));
+   const i=y*cols+x;positions.set(radial.multiplyScalar(1.015+.035*v).toArray(),i*3);uvs.set([u,v],i*2);
+   if(x<segments&&y<rows){const a=i,b=i+1,c=i+cols,d=c+1;indices.push(a,c,b,b,c,d)}
+ }
+ const geometry=new THREE.BufferGeometry();geometry.setAttribute("position",new THREE.BufferAttribute(positions,3));geometry.setAttribute("uv",new THREE.BufferAttribute(uvs,2));geometry.setIndex(indices);geometry.computeBoundingSphere();
+ const material=new THREE.ShaderMaterial({extensions:{derivatives:true},vertexShader:AURORA_VS,fragmentShader:AURORA_FS,transparent:true,
+   depthTest:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
+   uniforms:{sun:{value:body.material.uniforms.sun.value},time:{value:0},seed:{value:index*3.7+(poleSign<0?8.3:0)},
+     pole:{value:pole},tangentA:{value:tangentA},tangentB:{value:tangentB},baseAngle:{value:baseAngle},ribbonWidth:{value:ribbonWidth}}});
+ const mesh=new THREE.Mesh(geometry,material);mesh.raycast=()=>{};return mesh
+}
 const solar=new THREE.Group();scene.add(solar);
 const sunMesh=new THREE.Mesh(new THREE.SphereGeometry(7,32,16),new THREE.MeshBasicMaterial({map:tex(TP("2k_sun.jpg"))}));
 const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));glow.scale.set(40,40,1);
@@ -184,7 +217,7 @@ function getLocal(i){
     tilt.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(x,-y*.3978+z*.9175,-(y*.9175+z*.3978)).normalize())}
   const body=new THREE.Mesh(new THREE.SphereGeometry(1,160,96),planetMat(Object.assign({day:TP(i==2?r+"earth_daymap.jpg":LQ?B[i][2]:HI[i])},P,i==2?{night:TP(r+"earth_nightmap.jpg"),clouds:TP(r+"earth_clouds.jpg"),earthLook:1}:{})));
   g.body=body;tilt.add(body);if(i==2){g.cloud=earthCloudShell(body.material.uniforms.clouds.value);tilt.add(g.cloud);
-    g.aurora=[auroraShell(1.016,body,false),auroraShell(1.04,body,true)];g.aurora.forEach(a=>{a.visible=auroraVisible;body.add(a)})}
+    g.aurora=[1,-1].flatMap(sign=>[0,1,2].map(index=>auroraRibbon(body,sign,index)));g.aurora.forEach(a=>{a.visible=auroraVisible;body.add(a)})}
   if(i==5)tilt.add(ring(1.15,2.41,1));if(P.H)tilt.add(halo(P.H,P.atm,P.k,body,i==2?5:i==3?4:9));
   g.mrv=[]; // surface markers parented to a moon (e.g. Apollo/Chandrayaan on the Moon), collected across all of this planet's moons
   g.moons=M.filter(m=>m[1]==i).map(m=>{const mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(m[4]/B[i][1],.012),64,48),m[5]?planetMat({day:TP(m[5]),bump:.012}):new THREE.MeshLambertMaterial({color:0x9a958c}));tilt.add(mesh);
