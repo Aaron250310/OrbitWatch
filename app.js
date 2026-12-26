@@ -68,8 +68,8 @@ vec4 scatter(vec3 ro,vec3 rd,float tMax){
   float phase=.55+.45*pow(max(dot(-rd,sunDir),0.),2.);
   radiance+=sampleColor*(optical*phase);opticalDepth+=optical;
  }
- float alpha=1.-exp(-opticalDepth*k*.22);
- return vec4(radiance/max(opticalDepth,.0001)*1.4,alpha);
+ float alpha=1.-exp(-opticalDepth*k*.4);
+ return vec4(radiance/max(opticalDepth,.0001)*1.8,alpha);
 }`;
 const PFS=`uniform sampler2D day,night,clouds;uniform vec3 sun,scatterColor,center;uniform float bump,ak,ns,cl,oc,radius,atmH,atmK;varying vec2 u;varying vec3 n,w;
 #define H atmH
