@@ -462,24 +462,49 @@ function exitPhotoMode(){
   view.az=saved.view.az;view.el=saved.view.el;view.dist=saved.view.dist;view.goal=saved.view.goal;view.t.copy(saved.view.t);
   updateTimeUI();clearTimeout(photoFadeTimer);photoState=null;
 }
-function capturePhoto(){
-  const panel=$("photoPanel"),button=$("photoCapture");panel.style.visibility="hidden";
+function capturePhoto(buttonId="photoCapture",capture4k=false){
+  const panel=$("photoPanel"),button=$(buttonId),originalSize=new THREE.Vector2();
+  renderer.getSize(originalSize);
+  const originalPixelRatio=renderer.getPixelRatio(),originalAspect=cam.aspect;
+  panel.style.visibility="hidden";
+  let canvas;
   try{
-    renderer.render(scene,cam);
-    let canvas=renderer.domElement;
-    if(watermarkEnabled){
-      canvas=document.createElement("canvas");canvas.width=renderer.domElement.width;canvas.height=renderer.domElement.height;
-      const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Could not create the photo watermark canvas.");
-      ctx.drawImage(renderer.domElement,0,0);drawPhotoWatermark(ctx,canvas.width,canvas.height);
+    if(capture4k){
+      const gl=renderer.getContext(),viewport=gl.getParameter(gl.MAX_VIEWPORT_DIMS),
+        maxWidth=Math.min(viewport[0],gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)),
+        maxHeight=Math.min(viewport[1],gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)),
+        aspect=originalSize.x/originalSize.y,
+        scale=Math.min(1,maxWidth/3840,maxHeight/(3840/aspect)),
+        width=Math.max(1,Math.floor(3840*scale)),height=Math.max(1,Math.floor(width/aspect));
+      renderer.setPixelRatio(1);renderer.setSize(width,height,false);
+      cam.aspect=width/height;cam.updateProjectionMatrix();
     }
+    renderer.render(scene,cam);
+    canvas=document.createElement("canvas");canvas.width=renderer.domElement.width;canvas.height=renderer.domElement.height;
+    const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Could not create the photo capture canvas.");
+    ctx.drawImage(renderer.domElement,0,0);
+    if(watermarkEnabled){
+      drawPhotoWatermark(ctx,canvas.width,canvas.height);
+    }
+  }catch(error){
+    panel.style.visibility="";wakePhotoPanel();throw error
+  }finally{
+    if(capture4k){
+      renderer.setPixelRatio(originalPixelRatio);renderer.setSize(originalSize.x,originalSize.y,false);
+      cam.aspect=originalAspect;cam.updateProjectionMatrix();
+    }
+  }
+  try{
     canvas.toBlob(blob=>{
       panel.style.visibility="";wakePhotoPanel();
-      if(!blob){button.textContent="Capture failed";setTimeout(()=>button.textContent="Capture PNG",1800);return}
+      if(!blob){button.textContent="Capture failed";setTimeout(()=>button.textContent=capture4k?"Capture 4K":"Capture PNG",1800);return}
       const url=URL.createObjectURL(blob),link=document.createElement("a");
-      link.href=url;link.download="orbit-watch-"+new Date().toISOString().replace(/[:.]/g,"-")+".png";
+      link.href=url;link.download="orbit-watch-"+(capture4k?"4k-":"")+new Date().toISOString().replace(/[:.]/g,"-")+".png";
       link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     },"image/png");
-  }catch(error){panel.style.visibility="";wakePhotoPanel();throw error}
+  }catch(error){
+    panel.style.visibility="";wakePhotoPanel();throw error
+  }
 }
 function drawPhotoWatermark(ctx,width,height){
   const scale=Math.max(.6,Math.min(width,height)/720),margin=Math.max(12,Math.min(width,height)*.025),
@@ -517,6 +542,7 @@ $("photoRoll").addEventListener("input",e=>{photoRoll=+e.target.value;updatePhot
 $("photoExposure").addEventListener("input",e=>{renderer.toneMappingExposure=+e.target.value;updatePhotoPanel()});
 $("photoPause").addEventListener("click",()=>{simPaused=!simPaused;updatePhotoPanel();wakePhotoPanel()});
 $("photoCapture").addEventListener("click",capturePhoto);
+$("photoCapture4k").addEventListener("click",()=>capturePhoto("photoCapture4k",true));
 function isTyping(target){return target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))}
 addEventListener("keydown",e=>{
   if(photoMode&&e.key=="Escape"){exitPhotoMode();e.preventDefault();return}
