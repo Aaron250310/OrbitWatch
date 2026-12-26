@@ -4,6 +4,10 @@ const R=6371,$=id=>document.getElementById(id),D2R=Math.PI/180,S=60; // S = scen
 const CT="https://celestrak.org/",AUKM=149597870.7,LQ=location.search.includes("lq"),TP=n=>"textures/"+n,HI=["8k_mercury.jpg","4k_venus_atmosphere.jpg","8k_earth_daymap.jpg","8k_mars.jpg","8k_jupiter.jpg","8k_saturn.jpg","2k_uranus.jpg","2k_neptune.jpg"]; // ?lq = 2k textures for weak GPUs; // textures: Solar System Scope, served/cached by server.py
 const DEBRIS=["cosmos-2251-debris","iridium-33-debris","fengyun-1c-debris","cosmos-1408-debris"];
 let sats=[],byId=new Map(),pos=new Float32Array(0),sel=-1,selM=-1,selS=-1,cursor=0,follow=false,autoRot=true,autoPause=false,focus=2,curKey="visual",pts=null,orbitLine=null,model=null;
+let simTime=Date.now(),simRate=1,simPaused=false,orbitsVisible=true,labelsVisible=true,beltsVisible=true,debrisVisible=true;
+const orbitLines=[];
+function addOrbit(parent,line){parent.add(line);orbitLines.push(line);line.visible=orbitsVisible;return line}
+function removeOrbit(line){if(!line)return;line.parent&&line.parent.remove(line);const i=orbitLines.indexOf(line);if(i>=0)orbitLines.splice(i,1)}
 
 /* ---------- data tables ---------- */
 // name, radius km, texture, rotation h, [a,da,e,de,I,dI,L,dL,varpi,dvarpi,Omega,dOmega] (JPL approx. elements, per century)
@@ -105,7 +109,7 @@ const T0=(Date.now()/864e5-10957.5)/36525,dr=b=>0.6+1.4*Math.log10(b[1]/1000);
 const sm=B.map((b,i)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(dr(b),32,16),planetMat({day:TP(i==2?"2k_earth_daymap.jpg":b[2])}));
   if(i==5)m.add(ring(dr(b)*1.15,dr(b)*2.41));solar.add(m);
   const pts2=[];for(let k=0;k<=240;k++){const p=b[4].slice();p[6]+=360*k/240;const v=kep(p,T0);pts2.push(new THREE.Vector3(v[0]*S,v[2]*S,-v[1]*S))}
-  solar.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts2),new THREE.LineBasicMaterial({color:0x3b4d6b,transparent:true,opacity:.7})));return m});
+  addOrbit(solar,new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts2),new THREE.LineBasicMaterial({color:0x3b4d6b,transparent:true,opacity:.7})));return m});
 solar.visible=false;
 // the Sun as seen from a planet's neighbourhood: bright disc + glare far away in the sun's direction (planet occludes it, so you get limb flare)
 const mkTex=st=>{const c=document.createElement("canvas");c.width=c.height=128;const x=c.getContext("2d"),g=x.createRadialGradient(64,64,0,64,64,64);st.forEach(s=>g.addColorStop(s[0],s[1]));x.fillStyle=g;x.fillRect(0,0,128,128);return new THREE.CanvasTexture(c)};
@@ -197,7 +201,8 @@ let selR=-1;
 function surfPos(lat,lon,r){const la=lat*D2R,lo=lon*D2R;return new THREE.Vector3(Math.cos(la)*Math.cos(lo),Math.sin(la),-Math.cos(la)*Math.sin(lo)).multiplyScalar(r)}
 function roverPanel(i){const r=SURF[i],body=typeof r[1]=="number"?B[r[1]][0]:r[1],real=realModelFor(r[0].toUpperCase());
   showInfo(r[0],"Surface · "+body+(r[6]=="Active"?" (active)":""),
-  "<dl><dt>Operator</dt><dd>"+esc(r[4])+"</dd><dt>Landed</dt><dd>"+esc(r[5])+"</dd><dt>Status</dt><dd>"+esc(r[6])+"</dd><dt>Purpose</dt><dd>"+esc(r[7])+"</dd></dl><small>Fixed surface position. "+(real?"3D model: NASA 3D Resources.":"3D model is a generic stand-in.")+"</small>")}
+  "<dl><dt>Operator</dt><dd>"+esc(r[4])+"</dd><dt>Landed</dt><dd>"+esc(r[5])+"</dd><dt>Status</dt><dd>"+esc(r[6])+"</dd><dt>Purpose</dt><dd>"+esc(r[7])+"</dd></dl><small>Fixed surface position. "+(real?"3D model: NASA 3D Resources.":"3D model is a generic stand-in.")+"</small>",
+  {altitude:"0 km",speed:"—",period:"—",inclination:"—"})}
 function selectRover(i){closeInfo();selR=i;roverPanel(i);
   if(realModelFor(SURF[i][0].toUpperCase())){model=makeModel({name:SURF[i][0]});scene.add(model)}
   setFollow(true,.05)}
@@ -233,6 +238,7 @@ function isTyping(target){return target&&(target.isContentEditable||/^(INPUT|TEX
 addEventListener("keydown",e=>{
   if(isTyping(e.target))return;
   if(e.key.toLowerCase()=="f"){if(!e.repeat)setFreeCamera(!freeMode);e.preventDefault();return}
+  if(e.key.toLowerCase()=="h"){document.body.classList.toggle("ui-hidden");e.preventDefault();return}
   if(!freeMode)return;
   if(["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight"].includes(e.code)){freeKeys.add(e.code);e.preventDefault()}
 });
@@ -255,7 +261,7 @@ const zoom=f=>{const lim=focus==2?400:150;if(!follow&&focus>=0&&f>1&&view.goal>=
   view.goal=follow?Math.max(.02,Math.min(40,view.goal*f)):focus<0?Math.max(3,Math.min(6000,view.goal*f)):Math.max(1.15,Math.min(lim,view.goal*f))};
 addEventListener("resize",()=>{renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
 const home=()=>focus==-1?420:focus==-2?25:focus==5?5.5:3.2;
-function setFollow(on,g){follow=on&&(sel>=0||selM>=0||selS>=0||selR>=0);view.goal=follow?(g||.06):home();$("glb").textContent=follow?"Zoom out":"Follow";$("glb").style.display=(sel>=0||selM>=0||selS>=0||selR>=0)?"inline-block":"none"}
+function setFollow(on,g){follow=on&&(sel>=0||selM>=0||selS>=0||selR>=0);view.goal=follow?(g||.06):home();$("glb").textContent=follow?"Zoom out":"Follow";$("glb").style.display=(sel>=0||selM>=0||selS>=0||selR>=0)?"inline-block":"none";paintPanelMetrics()}
 const fgoal=()=>selM>=0?Math.max(.06,getLocal(focus).moons[selM].mesh.geometry.parameters.radius*4):selS>=0?(focus<0?3:.15):.06;
 $("glb").onclick=()=>setFollow(!follow,fgoal());
 
@@ -280,10 +286,12 @@ async function loadKeys(key){curKey=key;$("grp").value=key;if(sel>=0)closeInfo()
 function rebuild(){const N=sats.length;pos=new Float32Array(N*3);const c=new Float32Array(N*3);sats.forEach((s,i)=>c.set(s.deb?[1,.48,.27]:[.36,.78,1],i*3));
   if(pts){scene.remove(pts);pts.geometry.dispose()}const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.BufferAttribute(pos,3));g.setAttribute("color",new THREE.BufferAttribute(c,3));
   pts=new THREE.Points(g,new THREE.PointsMaterial({size:N>15000?2.2:N>3000?3:5,sizeAttenuation:false,map:dot,alphaTest:.4,transparent:true,vertexColors:true}));
-  pts.frustumCulled=false;pts.visible=focus==2;scene.add(pts);cursor=0;stepSats(1e9)}
-function stepSats(ms){const t0=performance.now(),now=new Date(),N=sats.length;let c=0;
-  while(N&&c<N){const i=cursor;cursor=(cursor+1)%N;c++;const p=satellite.propagate(sats[i].rec,now).position;
-    if(p&&p.x===p.x){pos[i*3]=p.x/R;pos[i*3+1]=p.z/R;pos[i*3+2]=-p.y/R}else pos[i*3]=pos[i*3+1]=pos[i*3+2]=1e5;
+  pts.frustumCulled=false;pts.visible=focus==2;scene.add(pts);cursor=0;stepSats(1e9,simTime)}
+function stepSats(ms,at=simTime){const t0=performance.now(),now=new Date(at),N=sats.length;let c=0;
+  while(N&&c<N){const i=cursor;cursor=(cursor+1)%N;c++;
+    if(sats[i].deb&&!debrisVisible)pos[i*3]=pos[i*3+1]=pos[i*3+2]=1e5;
+    else{const p=satellite.propagate(sats[i].rec,now).position;
+      if(p&&p.x===p.x){pos[i*3]=p.x/R;pos[i*3+1]=p.z/R;pos[i*3+2]=-p.y/R}else pos[i*3]=pos[i*3+1]=pos[i*3+2]=1e5}
     if((c&63)==0&&performance.now()-t0>ms)break}
   if(pts)pts.geometry.attributes.position.needsUpdate=true}
 
@@ -320,22 +328,30 @@ function scPos(i,ms,o){const d=scd[SC[i][0]];if(!d||d.p.length<2)return false;le
   x=a[0]+(b[0]-a[0])*u,y=a[1]+(b[1]-a[1])*u,z=a[2]+(b[2]-a[2])*u;
   if(c<0){o.set(x,z,-y).multiplyScalar(S/AUKM);return true}
   if(c==2)o.set(x,y*.3978+z*.9175,-(y*.9175-z*.3978));else o.set(x,z,-y);o.multiplyScalar(1/B[c][1]);return true}
+function spacecraftMetrics(i,ms){const s=SC[i],d=scd[s[0]],v={altitude:"—",speed:"—",period:s[6]?s[6]+" min":"—",inclination:"—"};
+  if(!d||d.p.length<2)return v;
+  const k=Math.max(0,Math.min(d.p.length-2,Math.floor((ms-d.t)/d.d))),a=d.p[k],b=d.p[k+1],speed=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/(d.d/1000);
+  v.speed=speed.toFixed(2)+" km/s";
+  if(s[5]>=0&&scPos(i,ms,tmp2))v.altitude=Math.max(0,(tmp2.length()-1)*B[s[5]][1]).toFixed(0)+" km";
+  return v}
+function spacecraftTimeWarning(i,ms){const d=scd[SC[i][0]];
+  if(!d||d.p.length<2)return SC[i][6]?"Short-orbit Horizons ephemeris is unavailable; position cannot be predicted reliably.":"Horizons ephemeris is unavailable.";
+  return ms<d.t||ms>d.t+d.d*(d.p.length-1)?"Outside the available Horizons trajectory; spacecraft position is clamped and unreliable.":""}
 function updSC(ms){const g=solar.visible?null:getLocal(focus),pt=g?g.sp:scSolar,idx=[];SC.forEach((s,i)=>{if(s[5]==(g?focus:-1))idx.push(i)});
   let a=pt.geometry.attributes.position;if(!a||a.count!=idx.length){pt.geometry.setAttribute("position",new THREE.BufferAttribute(new Float32Array(idx.length*3),3));a=pt.geometry.attributes.position}
   idx.forEach((i,k)=>{if(!scPos(i,ms,scW[i]))scW[i].set(1e5,1e5,1e5);a.setXYZ(k,scW[i].x,scW[i].y,scW[i].z)});a.needsUpdate=true;pt.visible=idx.length>0}
 function selectSC(i){closeInfo();selS=i;const s=SC[i],real=realModelFor(s[1].toUpperCase()),d=scd[s[0]],hasOrbit=s[6]&&d&&d.p.length>4;
   const site=AG[s[2]]||AG[s[2].split('/')[0]];
   showInfo(s[1],"Spacecraft · "+s[2],"<div id='live'></div><dl><dt>Launched</dt><dd>"+s[3]+"</dd><dt>Purpose</dt><dd>"+esc(s[4])+"</dd><dt>Position source</dt><dd>NASA JPL Horizons (live ephemeris)</dd></dl>"+(site?"<a class='b' target='_blank' rel='noopener' href='"+site+"'>Agency site</a><br>":"")+(real?"<small>3D model: NASA 3D Resources.</small>":"<small>3D model is a generic stand-in.</small>")+
-    (s[5]<0?"<small>No orbit line: this is an interplanetary trajectory, not a closed loop.</small>":!hasOrbit?"<small>Orbit line unavailable (needs live Horizons data).</small>":""));
+    (s[5]<0?"<small>No orbit line: this is an interplanetary trajectory, not a closed loop.</small>":!hasOrbit?"<small>Orbit line unavailable (needs live Horizons data).</small>":""),ms=>spacecraftMetrics(i,ms),ms=>spacecraftTimeWarning(i,ms));
   model=makeModel({sc:1,name:s[1]});if(!real)model.scale.setScalar(focus<0?.25:.016);scene.add(model);
-  if(hasOrbit){const q=[];for(let k=0;k<d.p.length;k++)if(scPos(i,d.t+k*d.d,tmp))q.push(tmp.clone());orbitLine=ribbonFromPoints(q);if(orbitLine)scene.add(orbitLine)}
+  if(hasOrbit){const q=[];for(let k=0;k<d.p.length;k++)if(scPos(i,d.t+k*d.d,tmp))q.push(tmp.clone());orbitLine=ribbonFromPoints(q);if(orbitLine)addOrbit(scene,orbitLine)}
   setFollow(true,fgoal())}
 /* ---------- labels & dock ---------- */
 const LB=["Sun",...B.map(b=>b[0])].map(n=>{const e=document.createElement("span");e.className="lb";e.textContent=n;$("labels").append(e);return e});
 function updLabels(){cam.updateMatrixWorld();LB.forEach((e,k)=>{if(!solar.visible){e.style.display="none";return}tmp.copy(k?sm[k-1].position:new THREE.Vector3()).project(cam);
-  if(tmp.z>1){e.style.display="none";return}e.style.display="block";e.style.transform="translate("+((tmp.x+1)/2*innerWidth+8)+"px,"+((1-tmp.y)/2*innerHeight-8)+"px)"})}
+  if(!labelsVisible||tmp.z>1){e.style.display="none";return}e.style.display="block";e.style.transform="translate("+((tmp.x+1)/2*innerWidth+8)+"px,"+((1-tmp.y)/2*innerHeight-8)+"px)"})}
 [["Solar System",-1],["Sun",-2],...B.map((b,i)=>[b[0],i])].forEach(([n,f])=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>{setFocus(f);if(f>=0)planetPanel(f)};$("dock").append(b)});
-{const b=document.createElement("button");b.textContent="Belts";b.onclick=()=>belts.forEach(p=>p.visible=!p.visible);$("dock").append(b)}
 /* ---------- dwarf planets, asteroid belt, Kuiper belt (Solar System view) ---------- */
 // Orbit shapes: a, e, i, Omega, omega from JPL Small-Body Database (via the Urania almanac, Dec 2025). Pluto's row is its JPL
 // planetary-table entry. M0 (position on the orbit at J2000) is approximate for everything except Pluto, so these bodies'
@@ -353,7 +369,7 @@ function kep2(d,T){const n=360/(d.P*365.25),M=((d.M0+n*T)%360+360)%360*D2R,e=d.e
 const dwarfMeshes=[];
 DW.forEach(d=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.6+Math.log10(d.r)*.15,24,16),new THREE.MeshLambertMaterial({color:d.c}));m.userData.dw=d;solar.add(m);dwarfMeshes.push(m);
   const pts2=[];for(let k=0;k<=240;k++){const v=kep2(Object.assign({},d,{M0:k*360/240}),0);pts2.push(new THREE.Vector3(v[0]*S,v[2]*S,-v[1]*S))}
-  solar.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts2),new THREE.LineBasicMaterial({color:0x4a5d7b,transparent:true,opacity:.55})))});
+  addOrbit(solar,new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts2),new THREE.LineBasicMaterial({color:0x4a5d7b,transparent:true,opacity:.55})))});
 // belts: plain particle clouds (individual rocks aren't selectable)
 function beltCloud(n,a0,a1,hiDeg,col,size){const p=new Float32Array(n*3);
   for(let k=0;k<n;k++){const a=a0+(a1-a0)*Math.sqrt(Math.random()),t=Math.random()*2*Math.PI,ii=(Math.random()-.5)*hiDeg*D2R;
@@ -361,16 +377,37 @@ function beltCloud(n,a0,a1,hiDeg,col,size){const p=new Float32Array(n*3);
   const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.BufferAttribute(p,3));
   const pts=new THREE.Points(g,new THREE.PointsMaterial({color:col,size,sizeAttenuation:false,transparent:true,opacity:.75,map:dot,alphaTest:.3}));pts.frustumCulled=false;solar.add(pts);return pts}
 const belts=[beltCloud(4000,2.1,3.3,20,0x9c8f7c,1.6),beltCloud(5000,39.5,50,30,0x7fa0c8,1.4)];
-function dwarfPanel(d){const p=kep2(d,Date.now()/864e5-10957.5),au=Math.hypot(p[0],p[1],p[2]);
-  showInfo(d.n,"Dwarf planet",`<dl><dt>Distance from Sun</dt><dd>${au.toFixed(2)} AU (approx.)</dd><dt>Orbit</dt><dd>${d.a.toFixed(2)} AU average, eccentricity ${d.e.toFixed(3)}, ${d.i.toFixed(1)}° tilt</dd><dt>Orbital period</dt><dd>${d.P.toFixed(1)} years</dd><dt>Approx. radius</dt><dd>${d.r.toLocaleString()} km</dd></dl><small>Orbit shape from JPL Small-Body Database (Dec 2025). Current position along the orbit is approximate. Surface is a plain sphere; no photo texture is available for this body.</small>`)}
+function dwarfPanel(d){const p=kep2(d,simTime/864e5-10957.5),au=Math.hypot(p[0],p[1],p[2]);
+  showInfo(d.n,"Dwarf planet",`<dl><dt>Distance from Sun</dt><dd>${au.toFixed(2)} AU (approx.)</dd><dt>Orbit</dt><dd>${d.a.toFixed(2)} AU average, eccentricity ${d.e.toFixed(3)}, ${d.i.toFixed(1)}° tilt</dd><dt>Orbital period</dt><dd>${d.P.toFixed(1)} years</dd><dt>Approx. radius</dt><dd>${d.r.toLocaleString()} km</dd></dl><small>Orbit shape from JPL Small-Body Database (Dec 2025). Current position along the orbit is approximate. Surface is a plain sphere; no photo texture is available for this body.</small>`,{
+    altitude:"—",speed:Math.sqrt(1.32712440018e11*(2/(au*AUKM)-1/(d.a*AUKM))).toFixed(2)+" km/s",
+    period:d.P.toFixed(1)+" years",inclination:d.i.toFixed(1)+"°"})}
 /* ---------- info panels ---------- */
 const esc=s=>String(s??"—").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const safeUrl=u=>/^https?:\/\//i.test(u||"")?u:null;
-function showInfo(title,sub,html){$("info").style.display="block";$("ib").innerHTML="<h2>"+esc(title)+"</h2><div class='sub'>"+esc(sub)+"</div>"+html}
-function planetPanel(i){const b=B[i],p=kep(b[4],(Date.now()/864e5-10957.5)/36525),a=b[4][0];
-  showInfo(b[0],"Planet",`<dl><dt>Distance from Sun</dt><dd>${Math.hypot(...p).toFixed(3)} AU (live)</dd><dt>Radius</dt><dd>${b[1].toLocaleString()} km</dd><dt>Rotation</dt><dd>${Math.abs(b[3]).toFixed(1)} h${b[3]<0?" (retrograde)":""}</dd><dt>Orbital period</dt><dd>${(Math.pow(a,1.5)).toFixed(2)} years</dd><dt>Eccentricity</dt><dd>${b[4][2].toFixed(3)}</dd><dt>Inclination</dt><dd>${b[4][4].toFixed(2)}°</dd><dt>Listed moons</dt><dd>${M.filter(m=>m[1]==i).map(m=>m[0]).join(", ")||"none"}</dd></dl><small>Position: JPL approximate Keplerian elements (valid 1800–2050). Planet sizes in Solar System view are exaggerated; orbits are to scale.</small>`)}
+let panelMetrics=null,panelWarning=null;
+function paintPanelMetrics(ms=simTime){
+  if($("info").style.display=="none")return;
+  const v=typeof panelMetrics=="function"?panelMetrics(ms):panelMetrics||{};
+  ["altitude","speed","period","inclination"].forEach(k=>{const e=$("metric-"+k);if(e)e.textContent=v[k]||"—"});
+  const warning=typeof panelWarning=="function"?panelWarning(ms):panelWarning||"",w=$("panelWarning");
+  if(w){w.textContent=warning;w.style.display=warning?"block":"none"}
+  const b=$("followAction");if(b){const canFollow=sel>=0||selM>=0||selS>=0||selR>=0;b.style.display=canFollow?"block":"none";b.textContent=follow?"Following · stop":"Follow"}
+}
+function showInfo(title,sub,html,metrics=null,warning=null){
+  panelMetrics=metrics;panelWarning=warning;$("info").style.display="block";
+  $("ib").innerHTML="<h2>"+esc(title)+"</h2><div class='sub'>"+esc(sub)+"</div><button id='followAction' type='button'>Follow</button><dl class='metrics'><dt>Altitude</dt><dd id='metric-altitude'>—</dd><dt>Speed</dt><dd id='metric-speed'>—</dd><dt>Period</dt><dd id='metric-period'>—</dd><dt>Inclination</dt><dd id='metric-inclination'>—</dd></dl><div id='panelWarning' class='warning' style='display:none'></div>"+html;
+  $("followAction").onclick=()=>setFollow(!follow,fgoal());paintPanelMetrics()}
+function planetMetrics(i,ms=simTime){
+  const b=B[i],a=b[4][0]*AUKM,p=kep(b[4],(ms/864e5-10957.5)/36525),r=Math.hypot(p[0],p[1],p[2])*AUKM;
+  return{altitude:"—",speed:Math.sqrt(1.32712440018e11*(2/r-1/a)).toFixed(2)+" km/s",
+    period:Math.pow(b[4][0],1.5).toFixed(2)+" years",inclination:b[4][4].toFixed(2)+"°"}
+}
+function planetPanel(i){const b=B[i],p=kep(b[4],(simTime/864e5-10957.5)/36525),a=b[4][0];
+  showInfo(b[0],"Planet",`<dl><dt>Distance from Sun</dt><dd>${Math.hypot(...p).toFixed(3)} AU (simulated)</dd><dt>Radius</dt><dd>${b[1].toLocaleString()} km</dd><dt>Rotation</dt><dd>${Math.abs(b[3]).toFixed(1)} h${b[3]<0?" (retrograde)":""}</dd><dt>Orbital period</dt><dd>${(Math.pow(a,1.5)).toFixed(2)} years</dd><dt>Eccentricity</dt><dd>${b[4][2].toFixed(3)}</dd><dt>Inclination</dt><dd>${b[4][4].toFixed(2)}°</dd><dt>Listed moons</dt><dd>${M.filter(m=>m[1]==i).map(m=>m[0]).join(", ")||"none"}</dd></dl><small>Position: JPL approximate Keplerian elements (valid 1800–2050). Planet sizes in Solar System view are exaggerated; orbits are to scale.</small>`,()=>planetMetrics(i))}
 function selectMoon(k){const m=getLocal(focus).moons[k].d;closeInfo();selM=k;
-  showInfo(m[0],"Moon of "+B[m[1]][0],`<dl><dt>Orbit radius</dt><dd>${m[2].toLocaleString()} km</dd><dt>Period</dt><dd>${m[3]} days</dd><dt>Radius</dt><dd>${m[4].toLocaleString()} km</dd></dl><small>${m[0]=="Moon"?"Position: low-precision lunar theory (good to ~1°).":"Position: circular mean-motion model — illustrative, phase not exact."}</small>`);
+  showInfo(m[0],"Moon of "+B[m[1]][0],`<dl><dt>Orbit radius</dt><dd>${m[2].toLocaleString()} km</dd><dt>Period</dt><dd>${m[3]} days</dd><dt>Radius</dt><dd>${m[4].toLocaleString()} km</dd></dl><small>${m[0]=="Moon"?"Position: low-precision lunar theory (good to ~1°).":"Position: circular mean-motion model — illustrative, phase not exact."}</small>`,{
+    altitude:Math.max(0,m[2]-B[m[1]][1]).toLocaleString()+" km",speed:(2*Math.PI*m[2]/(m[3]*86400)).toFixed(2)+" km/s",
+    period:m[3]+" days",inclination:m[0]=="Moon"?"5.145°":"—"});
   setFollow(true,Math.max(.06,m[4]/B[m[1]][1]*4))}
 const cache={};
 const ago=d=>{const s=(Date.now()-d)/1000;return s<3600?Math.round(s/60)+" min":s<172800?(s/3600).toFixed(1)+" h":(s/86400).toFixed(1)+" days"};
@@ -392,14 +429,21 @@ function ribbonFromPoints(q){if(q.length<2)return null;const w=Math.max(.003,q[0
   const idx=[];for(let k=0;k<q.length-1;k++){const a=k*2;idx.push(a,a+1,a+2,a+1,a+3,a+2)}
   const g=new THREE.BufferGeometry();g.setFromPoints(vtx);g.setIndex(idx);
   return new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,opacity:.85,side:2,depthWrite:false,blending:THREE.AdditiveBlending}))}
+function satelliteMetrics(i,ms){const s=sats[i],now=new Date(ms),r=satellite.propagate(s.rec,now);
+  if(!r.position)return{};const g=satellite.eciToGeodetic(r.position,satellite.gstime(now));
+  return{altitude:g.height.toFixed(0)+" km",speed:Math.hypot(r.velocity.x,r.velocity.y,r.velocity.z).toFixed(2)+" km/s",
+    period:(2*Math.PI/s.rec.no).toFixed(1)+" min",inclination:(s.rec.inclo/D2R).toFixed(2)+"°"}}
+function satelliteTimeWarning(i,ms){const age=Math.abs(ms-epochOf(sats[i].l1));
+  return age>7*864e5?"TLE is more than 7 days from its epoch; satellite position may be inaccurate.":""}
 function select(i){closeInfo();sel=i;const s=sats[i];
   const p=tmp.set(pos[i*3],pos[i*3+1],pos[i*3+2]);view.az=Math.atan2(p.x,p.z);view.el=Math.asin(p.y/p.length());
   model=makeModel(s);scene.add(model);
-  const per=2*Math.PI/s.rec.no,t0=Date.now(),q=[];for(let k=0;k<=180;k++){const r=satellite.propagate(s.rec,new Date(t0+k/180*per*60000)).position;if(r)q.push(new THREE.Vector3(r.x/R,r.z/R,-r.y/R))}
-  orbitLine=ribbonFromPoints(q);if(orbitLine)scene.add(orbitLine);
-  showInfo(s.name,"NORAD "+s.id,"<div id='live'></div><div id='meta'><small>Loading catalog data…</small></div><div id='ver'><small>Verifying against other sources…</small></div>");
+  const per=2*Math.PI/s.rec.no,t0=simTime,q=[];for(let k=0;k<=180;k++){const r=satellite.propagate(s.rec,new Date(t0+k/180*per*60000)).position;if(r)q.push(new THREE.Vector3(r.x/R,r.z/R,-r.y/R))}
+  orbitLine=ribbonFromPoints(q);if(orbitLine)addOrbit(scene,orbitLine);
+  showInfo(s.name,"NORAD "+s.id,"<div id='live'></div><div id='meta'><small>Loading catalog data…</small></div><div id='ver'><small>Verifying against other sources…</small></div>",
+    ms=>satelliteMetrics(i,ms),ms=>satelliteTimeWarning(i,ms));
   setFollow(true);loadMeta(s).then(m=>{if(sel==i)renderMeta(s,m)});verify(s).then(v=>{if(sel==i)renderVer(s,v)})}
-function closeInfo(){$("info").style.display="none";marker.visible=false;sel=selM=selS=selR=-1;if(orbitLine){scene.remove(orbitLine);orbitLine=null}if(model){scene.remove(model);model=null}setFollow(false)}
+function closeInfo(){$("info").style.display="none";marker.visible=false;sel=selM=selS=selR=-1;panelMetrics=panelWarning=null;if(orbitLine){removeOrbit(orbitLine);orbitLine=null}if(model){scene.remove(model);model=null}setFollow(false)}
 $("x").onclick=closeInfo;
 async function loadMeta(s){if(cache[s.id])return cache[s.id];
   const[a,b]=await Promise.allSettled([fetchT(CT+"satcat/records.php?CATNR="+s.id+"&FORMAT=json").then(r=>r.json()),fetchT("https://db.satnogs.org/api/satellites/?format=json&norad_cat_id="+s.id).then(r=>r.json())]);
@@ -418,6 +462,11 @@ function renderVer(s,v){const ok=v.filter(x=>x.km<10).length,h=!v.length?"<span 
 
 /* ---------- search: keywords list results, NORAD IDs jump straight there ---------- */
 const res=$("res");
+let resultButtons=[],activeResult=-1;
+function activateResult(i){if(!resultButtons.length)return;
+  activeResult=(i+resultButtons.length)%resultButtons.length;
+  resultButtons.forEach((b,k)=>{b.classList.toggle("active",k==activeResult);b.setAttribute("aria-selected",k==activeResult?"true":"false")});
+  resultButtons[activeResult].scrollIntoView({block:"nearest"})}
 function showResults(v){const items=[];
   B.forEach((b,i)=>b[0].toUpperCase().includes(v)&&items.push({t:b[0],s:"Planet",f:()=>{setFocus(i);planetPanel(i)}}));
   if("SUN".includes(v))items.push({t:"Sun",s:"Star",f:()=>{setFocus(-2);showInfo("Sun","Star","<dl><dt>Radius</dt><dd>695,700 km</dd><dt>Type</dt><dd>G2V star</dd></dl>")}});
@@ -427,10 +476,10 @@ function showResults(v){const items=[];
   SC.forEach((s,i)=>s[1].toUpperCase().includes(v)&&items.push({t:s[1],s:"Spacecraft · "+s[2],f:()=>{setFocus(s[5]<0?-1:s[5]);selectSC(i)}}));
   DW.forEach(d=>d.n.toUpperCase().includes(v)&&items.push({t:d.n,s:"Dwarf planet · Solar System",f:()=>{setFocus(-1);dwarfPanel(d)}}));
   for(let i=0;i<sats.length&&items.length<300;i++)if(sats[i].name.toUpperCase().includes(v)){const s=sats[i];items.push({t:s.name,s:"NORAD "+s.id+(s.deb?" · debris":""),f:()=>{if(focus!=2)setFocus(2);select(i)}})}
-  res.textContent="";
+  res.textContent="";resultButtons=[];activeResult=-1;res.setAttribute("role","listbox");
   if(!items.length){res.innerHTML="<button disabled>No matches in loaded data</button>"}
-  items.forEach(it=>{const b=document.createElement("button"),s=document.createElement("small");b.textContent=it.t;s.textContent=it.s;b.append(s);b.onclick=()=>{res.style.display="none";it.f()};res.append(b)});
-  if(curKey!="everything"){const b=document.createElement("button");b.textContent="Press Enter to search the whole catalog";b.style.color="var(--sel)";b.onclick=()=>doSearch(true);res.append(b)}
+  items.forEach(it=>{const b=document.createElement("button"),s=document.createElement("small");b.textContent=it.t;s.textContent=it.s;b.append(s);b.setAttribute("role","option");b.onclick=()=>{res.style.display="none";it.f()};res.append(b);resultButtons.push(b)});
+  if(curKey!="everything"){const b=document.createElement("button");b.textContent="Press Enter to search the whole catalog";b.style.color="var(--sel)";b.setAttribute("role","option");b.onclick=()=>doSearch(true);res.append(b);resultButtons.push(b)}
   res.style.display="block"}
 async function goNorad(id){let i=sats.findIndex(s=>s.id==id);
   if(i<0){try{parseTLE(await(await fetchT(CT+"NORAD/elements/gp.php?CATNR="+id+"&FORMAT=tle")).text(),"single");rebuild();i=sats.findIndex(s=>s.id==id)}catch(e){}}
@@ -440,20 +489,41 @@ async function doSearch(enter){const v=$("q").value.trim().toUpperCase();
   if(v.length<2){res.style.display="none";return}
   if(enter&&curKey!="everything"){res.innerHTML="<button disabled>Loading full catalog…</button>";res.style.display="block";await loadKeys("everything")}
   showResults(v)}
-$("q").addEventListener("input",()=>doSearch(false));$("q").addEventListener("keydown",e=>{if(e.key=="Enter")doSearch(true);if(e.key=="Escape")res.style.display="none"});
+$("q").addEventListener("input",()=>doSearch(false));$("q").addEventListener("keydown",e=>{
+  if(e.key=="ArrowDown"&&res.style.display=="block"){activateResult(activeResult+1);e.preventDefault()}
+  else if(e.key=="ArrowUp"&&res.style.display=="block"){activateResult(activeResult<0?resultButtons.length-1:activeResult-1);e.preventDefault()}
+  else if(e.key=="Enter"&&res.style.display=="block"&&activeResult>=0){resultButtons[activeResult].click();e.preventDefault()}
+  else if(e.key=="Enter")doSearch(true);
+  if(e.key=="Escape")res.style.display="none"});
 
 /* ---------- UI wiring ---------- */
 $("go").innerHTML='<option value="-1">Solar System</option><option value="-2">Sun</option>'+B.map((b,i)=>"<option value='"+i+"'>"+b[0]+"</option>").join("");$("go").value=2;
 $("go").onchange=e=>{const f=+e.target.value;setFocus(f);if(f>=0)planetPanel(f)};
 $("grp").onchange=e=>loadKeys(e.target.value);
 $("rot").onclick=()=>{autoRot=!autoRot;$("rot").textContent="Auto-rotate: "+(autoRot?"on":"off")};
+$("layerOrbits").onchange=e=>{orbitsVisible=e.target.checked;orbitLines.forEach(o=>o.visible=orbitsVisible)};
+$("layerLabels").onchange=e=>{labelsVisible=e.target.checked;if(!labelsVisible)LB.forEach(e=>e.style.display="none")};
+$("layerBelts").onchange=e=>{beltsVisible=e.target.checked;belts.forEach(p=>p.visible=beltsVisible)};
+$("layerDebris").onchange=e=>{debrisVisible=e.target.checked;stepSats(1e9,simTime)};
+function updateTimeUI(ms=simTime){
+  const d=new Date(ms),iso=d.toISOString();$("simBadge").textContent="SIMULATED TIME · "+iso.slice(0,10)+" "+iso.slice(11,16)+" UTC";
+  const date=iso.slice(0,10);if($("simDate").value!=date)$("simDate").value=date;
+  $("timePause").textContent=simPaused?"Resume":"Pause";$("timePause").setAttribute("aria-pressed",simPaused?"true":"false");
+  const far=Math.abs(ms-Date.now())>864e5;$("timeWarning").style.display=far?"inline-block":"none";
+  paintPanelMetrics(ms)}
+$("timePause").onclick=()=>{simPaused=!simPaused;updateTimeUI()};
+$("timeRate").onchange=e=>{simRate=+e.target.value;updateTimeUI()};
+$("simDate").onchange=e=>{if(!e.target.value)return;const ms=Date.parse(e.target.value+"T00:00:00Z");if(Number.isFinite(ms)){simTime=ms;updateTimeUI()}};
+$("timeNow").onclick=()=>{simTime=Date.now();simRate=1;simPaused=false;$("timeRate").value="1";updateTimeUI()};
+updateTimeUI();
 
 /* ---------- loop ---------- */
 const satV=new THREE.Vector3(),velV=new THREE.Vector3(),upV=new THREE.Vector3(),xV=new THREE.Vector3(),sv=new THREE.Vector3(),mat=new THREE.Matrix4(),ZERO=new THREE.Vector3(),pp=[];
 const TIDAL_REF=new THREE.Vector3(0,0,1),tmp2=new THREE.Vector3(); // which exact texture meridian this points at is unverified; the tidal-lock behavior itself (same hemisphere always facing the planet) is correct
-let last=0,liveT=0;
+let last=0,liveT=0,timeUiT=0;
 function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/1000||.016);last=t;
-  const now=new Date(),ms=+now,days=ms/864e5-10957.5,T=days/36525,sun=sunInfo(ms),gm=satellite.gstime(now);let have=false;
+  if(!simPaused)simTime+=dt*1000*simRate;
+  const now=new Date(simTime),ms=simTime,days=ms/864e5-10957.5,T=days/36525,sun=sunInfo(ms),gm=satellite.gstime(now);let have=false;
   if(solar.visible)dwarfMeshes.forEach(m=>{const p=kep2(m.userData.dw,days);m.position.set(p[0]*S,p[2]*S,-p[1]*S)});
   for(let i=0;i<8;i++){const p=pp[i]=kep(B[i][4],T);if(solar.visible){sm[i].position.set(p[0]*S,p[2]*S,-p[1]*S);sm[i].rotation.y=ms/36e5/B[i][3]*6.2832;sm[i].material.uniforms.sun.value.copy(sm[i].position).normalize().negate()}}
   if(!solar.visible){const g=getLocal(focus);
@@ -471,16 +541,16 @@ function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/100
       if(o){o.mesh.updateWorldMatrix(true,false);o.mesh.getWorldPosition(satV);have=true;
         if(model){model.position.copy(satV);tmp2.set(0,0,0);if(onMoon)onMoon.mesh.parent.getWorldPosition(tmp2); // moon-attached: normal is away from the moon's centre, not the planet's
           model.quaternion.setFromUnitVectors(upV.set(0,1,0),xV.copy(satV).sub(tmp2).normalize())}}}
-    if(focus==2&&sats.length)stepSats(3)}
+    if(focus==2&&sats.length)stepSats(3,ms)}
   updSC(ms);
   if(selS>=0){const i=selS,s=SC[i],d=scd[s[0]];satV.copy(scW[i]);model.position.copy(satV);model.visible=true;have=true;
-    if(t-liveT>500){liveT=t;let v="—";if(d&&d.p.length>2){const f=Math.max(0,Math.min(d.p.length-2,((ms-d.t)/d.d)|0)),a=d.p[f],b=d.p[f+1];v=(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/60).toFixed(2)+" km/s"}
+    if(t-liveT>500){liveT=t;let v="—";if(d&&d.p.length>2){const f=Math.max(0,Math.min(d.p.length-2,((ms-d.t)/d.d)|0)),a=d.p[f],b=d.p[f+1];v=(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/(d.d/1000)).toFixed(2)+" km/s"}
       $("live").innerHTML="<dl><dt>"+(s[5]<0?"From Sun":"From "+B[s[5]][0]+" centre")+"</dt><dd>"+(s[5]<0?(scW[i].length()/S).toFixed(3)+" AU":Math.round(scW[i].length()*B[s[5]][1]).toLocaleString()+" km")+"</dd><dt>Speed</dt><dd>"+v+" (relative)</dd></dl>"}}
   if(sel>=0&&focus==2){const s=sats[sel],r=satellite.propagate(s.rec,now);
     if(r.position){satV.set(r.position.x/R,r.position.z/R,-r.position.y/R);velV.set(r.velocity.x,r.velocity.z,-r.velocity.y).normalize();
       upV.copy(satV).normalize();velV.addScaledVector(upV,-velV.dot(upV)).normalize();xV.crossVectors(upV,velV);
       mat.makeBasis(xV,upV,velV);model.quaternion.setFromRotationMatrix(mat);model.position.copy(satV);marker.position.copy(satV);
-      model.visible=freeMode?freePos.distanceTo(satV)<.5:view.dist<.5;marker.visible=!model.visible;have=true;
+      const visible=!s.deb||debrisVisible;model.visible=visible&&(freeMode?freePos.distanceTo(satV)<.5:view.dist<.5);marker.visible=visible&&!model.visible;have=true;
       if(t-liveT>500){liveT=t;const g=satellite.eciToGeodetic(r.position,gm),v=r.velocity,p=r.position,d=p.x*sun.x+p.y*sun.y+p.z*sun.z,sh=d<0&&Math.sqrt(p.x*p.x+p.y*p.y+p.z*p.z-d*d)<R;
         $("live").innerHTML="<dl><dt>Position</dt><dd>"+fmtLL(satellite.degreesLat(g.latitude),satellite.degreesLong(g.longitude))+"</dd><dt>Altitude</dt><dd>"+g.height.toFixed(0)+" km</dd><dt>Speed</dt><dd>"+Math.hypot(v.x,v.y,v.z).toFixed(2)+" km/s</dd><dt>Sunlight</dt><dd>"+(sh?"In Earth's shadow":"In sunlight")+"</dd><dt>Location source</dt><dd>CelesTrak TLE + SGP4 (live)</dd></dl>"}}
     else $("live").innerHTML="<span class='bad'>Orbit data has expired for this object.</span>"}
@@ -508,5 +578,6 @@ function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/100
     nd=Math.max(.0005,view.dist*.002);cam.position.set(Math.sin(view.az)*Math.cos(view.el)*view.dist,Math.sin(view.el)*view.dist,Math.cos(view.az)*Math.cos(view.el)*view.dist).add(view.t);
     cam.lookAt(view.t)}
   if(Math.abs(cam.near-nd)>nd*.1){cam.near=nd;cam.updateProjectionMatrix()}
+  if(t-timeUiT>250){timeUiT=t;updateTimeUI(ms)}
   stars.position.copy(cam.position);sky.position.copy(cam.position);updLabels();renderer.render(scene,cam)}
 setFocus(2);loadKeys("visual").then(()=>{requestAnimationFrame(frame);loadSC()});

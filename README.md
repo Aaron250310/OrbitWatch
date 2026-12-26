@@ -48,9 +48,15 @@ Add `?lq` to the address (for example `http://localhost:8000/?lq`) to use 2K tex
 | Rotate | Drag |
 | Zoom | Scroll wheel, or pinch on touch screens |
 | Select an object | Click it |
-| Search | Type in the search box, then click a result (NORAD IDs jump straight to the object) |
+| Search | Type, use ↑/↓ to select a result, then press Enter (NORAD IDs jump straight to the object) |
+| Satellite groups and layers | Use the collapsible panel on the left |
+| Follow a selected object | Select it, then use **Follow** in the object panel |
+| Simulation time | Use the bottom controls to pause, change rate, choose a date, or return to **Now** |
+| Hide/show the interface | Press **H** |
 | Go back to the wider view | Scroll out, or use the **Zoom out** button |
 | Jump to a body | Use the bottom bar or the **Go to** menu |
+
+Satellite TLEs and short spacecraft ephemerides become unreliable when simulated far from their source dates; the interface shows a warning when the simulation is more than a day from current time or outside an available spacecraft trajectory.
 
 ## Project layout
 

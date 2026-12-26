@@ -9,63 +9,74 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
 canvas{display:block;position:fixed;inset:0;touch-action:none;cursor:grab}
-#bar{position:fixed;top:12px;left:12px;right:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;pointer-events:none}
+#bar{position:fixed;top:12px;left:12px;right:12px;display:flex;gap:7px;flex-wrap:wrap;align-items:center;pointer-events:none}
 #bar>*{pointer-events:auto}
-select,input,button{background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit}
+select,input,button{background:rgba(13,21,34,.94);color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:7px 9px;font:inherit}
 input{width:210px}button{cursor:pointer}
 button:hover,select:hover{border-color:var(--sat)}
 :focus-visible{outline:2px solid var(--sat);outline-offset:2px}
-.chip{color:var(--mut);background:rgba(13,21,34,.85);padding:6px 10px;border-radius:8px}
+.chip{color:var(--mut);background:rgba(13,21,34,.88);padding:5px 8px;border-radius:7px}
 #glb{display:none;border-color:var(--sel)}
-#res{position:fixed;top:56px;left:12px;width:330px;max-width:calc(100% - 24px);max-height:55vh;overflow:auto;background:rgba(13,21,34,.97);border:1px solid var(--line);border-radius:10px;display:none}
+#res{position:fixed;z-index:5;top:54px;left:12px;width:330px;max-width:calc(100% - 24px);max-height:55vh;overflow:auto;background:rgba(13,21,34,.97);border:1px solid var(--line);border-radius:8px;display:none}
 #res button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0}
 #res small{display:block}
-#info{position:fixed;top:64px;right:12px;width:340px;max-width:calc(100% - 24px);max-height:calc(100% - 80px);overflow:auto;background:rgba(13,21,34,.94);border:1px solid var(--line);border-radius:12px;padding:16px;display:none}
+#res button.active{background:#14233a;color:var(--sat)}
+#left{position:fixed;top:68px;left:12px;width:240px;max-width:calc(100vw - 24px);max-height:calc(100vh - 190px);overflow:auto;background:rgba(13,21,34,.88);border:1px solid rgba(30,43,66,.85);border-radius:8px;padding:8px;backdrop-filter:blur(8px)}
+#left details+details{border-top:1px solid var(--line);margin-top:7px;padding-top:7px}
+#left summary{cursor:pointer;color:var(--tx);font-weight:600;list-style:none}
+#left summary:before{content:"+";display:inline-block;width:18px;color:var(--mut)}
+#left details[open]>summary:before{content:"−"}
+#grp{width:100%;margin-top:8px}
+.layers{display:grid;grid-template-columns:1fr 1fr;gap:8px 4px;margin-top:8px}
+.layers label{color:var(--mut);display:flex;align-items:center;gap:6px;font-size:12px}
+.layers input{width:auto;margin:0;accent-color:var(--sat)}
+#info{position:fixed;z-index:4;top:68px;right:12px;width:330px;max-width:calc(100vw - 24px);max-height:calc(100vh - 190px);overflow:auto;background:rgba(13,21,34,.92);border:1px solid rgba(30,43,66,.9);border-radius:8px;padding:14px;backdrop-filter:blur(8px);display:none}
 #info h2{margin:0 24px 2px 0;font-size:19px}
 .sub{color:var(--mut);margin-bottom:10px}
 #x{position:absolute;top:8px;right:8px;padding:2px 9px}
 dl{margin:0;display:grid;grid-template-columns:104px 1fr;gap:5px 10px}
 dt{color:var(--mut)}dd{margin:0;word-break:break-word}
+.metrics{padding:8px 0;margin:0 0 8px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#followAction{width:100%;margin:0 0 10px;border-color:var(--sel);color:var(--sel)}
+.warning{color:var(--warn)}
 h3{font-size:13px;margin:14px 0 6px;color:var(--sel)}
 .v{padding:6px 0;border-top:1px solid var(--line)}
 .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
 a{color:var(--sat)}
 #info a.b{display:inline-block;margin:4px 6px 0 0;padding:5px 10px;border:1px solid var(--line);border-radius:8px;text-decoration:none}
 small{color:var(--mut)}
-#dock{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 24px)}
-#dock button{padding:5px 10px;background:rgba(13,21,34,.85)}
+#dock{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);display:flex;gap:5px;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 24px);z-index:2}
+#dock button,#dock select{padding:5px 8px;background:rgba(13,21,34,.88)}
+#timebar{position:fixed;z-index:3;bottom:12px;left:12px;right:12px;display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;pointer-events:none}
+#timebar>*{pointer-events:auto}
+#timebar select{padding:5px 7px}
+#simDate{width:145px}
+#timeWarning{display:none;color:var(--warn)}
 #joy{display:none;position:fixed;z-index:2;left:24px;bottom:24px;width:112px;height:112px;border:1px solid #7890b5;border-radius:50%;background:rgba(13,21,34,.55);touch-action:none}
 #joy:before{content:"";position:absolute;inset:18px;border:1px solid rgba(120,144,181,.35);border-radius:50%}
 #stick{position:absolute;left:50%;top:50%;width:42px;height:42px;border:1px solid #9cb4dc;border-radius:50%;background:rgba(92,200,255,.5);transform:translate(-50%,-50%);pointer-events:none}
 .lb{position:fixed;left:0;top:0;pointer-events:none;color:#cfe0ff;font-size:12px;text-shadow:0 0 4px #000;display:none;white-space:nowrap}
 #cr{position:fixed;bottom:2px;right:8px;font-size:11px;color:var(--mut)}
+body.ui-hidden #bar,body.ui-hidden #left,body.ui-hidden #info,body.ui-hidden #res,body.ui-hidden #dock,body.ui-hidden #timebar,body.ui-hidden #cr,body.ui-hidden #labels,body.ui-hidden #joy{display:none!important}
+@media(max-width:700px){
+ #bar{top:8px;left:8px;right:8px;gap:5px}
+ #bar input{flex:1;min-width:150px;width:auto}
+ #left{top:94px;left:8px;width:min(220px,58vw);max-height:32vh}
+ #info{top:auto;bottom:112px;left:8px;right:8px;width:auto;max-width:none;max-height:38vh;border-radius:12px 12px 8px 8px;padding:12px}
+ #dock{bottom:75px;left:8px;right:8px;transform:none;max-width:none}
+ #dock button,#dock select{font-size:12px}
+ #timebar{left:6px;right:6px;bottom:8px;gap:4px}
+ #timebar>*{font-size:11px;padding:5px 6px}
+ #simDate{width:125px}
+ #timeWarning{flex-basis:100%;text-align:center}
+ #cr{display:none}
+ #joy{bottom:125px;left:14px}
+ body.freecam #info{left:132px;right:8px;width:auto}
+}
 </style>
 </head>
 <body>
 <div id="bar">
-  <select id="go" aria-label="Go to"></select>
-  <select id="grp" aria-label="Satellite group">
-    <optgroup label="Working satellites (Earth)">
-      <option value="stations">Space stations</option>
-      <option value="visual" selected>Brightest (visible)</option>
-      <option value="weather">Weather</option>
-      <option value="gps-ops">GPS</option>
-      <option value="galileo">Galileo</option>
-      <option value="beidou">BeiDou</option>
-      <option value="science">Science</option>
-      <option value="geo">Geostationary</option>
-      <option value="starlink">Starlink</option>
-      <option value="active">All active (heavy)</option>
-    </optgroup>
-    <optgroup label="Non-functioning &amp; debris">
-      <option value="cosmos-2251-debris">Cosmos 2251 debris</option>
-      <option value="iridium-33-debris">Iridium 33 debris</option>
-      <option value="fengyun-1c-debris">Fengyun 1C debris</option>
-      <option value="cosmos-1408-debris">Cosmos 1408 debris</option>
-      <option value="debris">All debris (heavy)</option>
-    </optgroup>
-    <optgroup label="Everything"><option value="everything">Active + debris (heaviest)</option></optgroup>
-  </select>
   <input id="q" placeholder="Search name · NORAD ID + Enter" aria-label="Search">
   <button id="rot">Auto-rotate: on</button>
   <button id="free" title="F to toggle · WASD move · Q/E down/up · drag to look · wheel adjusts speed · Shift boost">Free camera: off</button>
@@ -74,7 +85,37 @@ small{color:var(--mut)}
   <span class="chip" id="stat">Loading…</span>
   <span class="chip" id="sun">Sun: …</span>
 </div>
-<div id="res"></div><div id="labels"></div><div id="dock"></div><div id="joy" aria-label="Free-camera movement joystick"><div id="stick"></div></div><div id="cr">Textures © Solar System Scope (CC BY 4.0) · Orbits: NASA/JPL · Satellites: CelesTrak</div>
+<aside id="left" aria-label="Satellite groups and layers">
+  <details open><summary>Satellite groups</summary>
+    <select id="grp" aria-label="Satellite group">
+      <optgroup label="Working satellites (Earth)">
+        <option value="stations">Space stations</option><option value="visual" selected>Brightest (visible)</option><option value="weather">Weather</option><option value="gps-ops">GPS</option><option value="galileo">Galileo</option><option value="beidou">BeiDou</option><option value="science">Science</option><option value="geo">Geostationary</option><option value="starlink">Starlink</option><option value="active">All active (heavy)</option>
+      </optgroup>
+      <optgroup label="Non-functioning &amp; debris">
+        <option value="cosmos-2251-debris">Cosmos 2251 debris</option><option value="iridium-33-debris">Iridium 33 debris</option><option value="fengyun-1c-debris">Fengyun 1C debris</option><option value="cosmos-1408-debris">Cosmos 1408 debris</option><option value="debris">All debris (heavy)</option>
+      </optgroup>
+      <optgroup label="Everything"><option value="everything">Active + debris (heaviest)</option></optgroup>
+    </select>
+  </details>
+  <details><summary>Layers</summary>
+    <div class="layers">
+      <label><input id="layerOrbits" type="checkbox" checked> Orbits</label>
+      <label><input id="layerLabels" type="checkbox" checked> Labels</label>
+      <label><input id="layerBelts" type="checkbox" checked> Belts</label>
+      <label><input id="layerDebris" type="checkbox" checked> Debris</label>
+    </div>
+  </details>
+</aside>
+<div id="res"></div><div id="labels"></div><div id="dock"><select id="go" aria-label="Go to body"></select></div>
+<div id="timebar" aria-label="Simulation time controls">
+  <button id="timePause" type="button">Pause</button>
+  <select id="timeRate" aria-label="Time rate"><option value="1">1×</option><option value="60">60×</option><option value="3600">1 h/s</option><option value="86400">1 d/s</option></select>
+  <input id="simDate" type="date" aria-label="Simulation date">
+  <button id="timeNow" type="button">Now</button>
+  <span id="simBadge" class="chip">SIMULATED TIME</span>
+  <span id="timeWarning" class="chip">TLE and short spacecraft ephemerides are unreliable at this date</span>
+</div>
+<div id="joy" aria-label="Free-camera movement joystick"><div id="stick"></div></div><div id="cr">Textures © Solar System Scope (CC BY 4.0) · Orbits: NASA/JPL · Satellites: CelesTrak</div>
 <aside id="info" aria-live="polite"><button id="x" aria-label="Close">×</button><div id="ib"></div></aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
