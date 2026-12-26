@@ -10,7 +10,7 @@ satellites, debris, and a set of deep-space missions.
 - **Earth and its satellites:** live positions for active, brightest, weather, navigation, science and geostationary
   satellites, plus Starlink and tracked debris from major breakup events. Positions come from CelesTrak TLEs propagated
   with SGP4.
-- **Solar System:** the Sun and eight planets with photographic textures, city lights and cloud layers on Earth,
+- **Solar System:** the Sun and eight planets with photographic textures, city lights, cloud layers and auroras on Earth,
   atmospheric halos, and day/night lighting driven by the real position of the Sun.
 - **Moons and rings:** 19 moons with surface photos, tidally locked to their planets, and Saturn's rings.
 - **Dwarf planets and belts:** Ceres, Pluto, Haumea, Makemake and Eris, plus particle clouds for the asteroid belt and the
