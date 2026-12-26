@@ -138,8 +138,11 @@ body.photo-mode #photoPanel:hover,body.photo-mode #photoPanel:focus-within{opaci
 <aside id="photoPanel" aria-label="Photo mode controls">
   <button id="photoExit" class="photo-exit" type="button">✕ Exit</button>
   <button id="photoWatermarkToggle" type="button" aria-pressed="true">Watermark: on</button>
+  <button id="photoSkyExposureToggle" type="button" aria-pressed="true">Realistic sky: on</button>
+  <button id="photoMilkyWayToggle" type="button" aria-pressed="true">Milky Way: on</button>
   <label>FOV <output id="photoFovValue">45°</output><input id="photoFov" type="range" min="10" max="100" value="45" aria-label="Field of view"></label>
   <label>Roll <output id="photoRollValue">0°</output><input id="photoRoll" type="range" min="-180" max="180" value="0" aria-label="Camera roll"></label>
+  <label class="photo-wide">Stars brightness <output id="photoStarBrightnessValue">100%</output><input id="photoStarBrightness" type="range" min="0" max="150" step="1" value="100" aria-label="Stars brightness"></label>
   <label class="photo-wide">Exposure <output id="photoExposureValue">1.00×</output><input id="photoExposure" type="range" min="0.1" max="3" step="0.05" value="1" aria-label="Exposure"></label>
   <button id="photoPause" type="button">Pause time</button>
   <button id="photoCapture" type="button">Capture PNG</button>

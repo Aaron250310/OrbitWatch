@@ -5,7 +5,7 @@ const CT="https://celestrak.org/",AUKM=149597870.7,LQ=location.search.includes("
 const DEBRIS=["cosmos-2251-debris","iridium-33-debris","fengyun-1c-debris","cosmos-1408-debris"];
 let sats=[],byId=new Map(),pos=new Float32Array(0),sel=-1,selM=-1,selS=-1,cursor=0,follow=false,autoRot=true,autoPause=false,focus=2,curKey="visual",pts=null,orbitLine=null,model=null;
 let simTime=Date.now(),simRate=1,simPaused=false,orbitsVisible=true,labelsVisible=true,beltsVisible=true,debrisVisible=true,auroraVisible=true;
-let photoMode=false,photoRoll=0,photoState=null,photoFadeTimer=0,watermarkEnabled=true;
+let photoMode=false,photoRoll=0,photoState=null,photoFadeTimer=0,watermarkEnabled=true,photoRealisticSky=true,photoMilkyWay=true,photoStarBrightness=100,photoSkyExposure=1;
 const orbitLines=[];
 function addOrbit(parent,line){parent.add(line);orbitLines.push(line);line.visible=orbitsVisible;return line}
 function removeOrbit(line){if(!line)return;line.parent&&line.parent.remove(line);const i=orbitLines.indexOf(line);if(i>=0)orbitLines.splice(i,1)}
@@ -41,10 +41,11 @@ const stars=(()=>{const n=2500,a=new Float32Array(n*3),size=new Float32Array(n),
     size[i]=.55+brightness*1.8;const warmth=Math.random();color.set([.68+warmth*.32,.76+warmth*.2,.9+warmth*.1].map(v=>v*(.12+brightness*.88)),i*3)}
   const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.BufferAttribute(a,3));g.setAttribute("starSize",new THREE.BufferAttribute(size,1));g.setAttribute("starColor",new THREE.BufferAttribute(color,3));
   const p=new THREE.Points(g,new THREE.ShaderMaterial({vertexShader:`attribute float starSize;attribute vec3 starColor;varying vec3 vColor;void main(){vColor=starColor;vec4 mvPosition=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mvPosition;gl_PointSize=starSize;}`,
-    fragmentShader:`varying vec3 vColor;void main(){float d=length(gl_PointCoord-.5),a=1.-smoothstep(.28,.5,d);gl_FragColor=vec4(vColor,a);
+    fragmentShader:`uniform float brightness;varying vec3 vColor;void main(){float d=length(gl_PointCoord-.5),a=1.-smoothstep(.28,.5,d);gl_FragColor=vec4(vColor*brightness,a);
  #include <tonemapping_fragment>
  #include <encodings_fragment>
 }`,
+    uniforms:{brightness:{value:1}},
     transparent:true,depthWrite:false,fog:false}));p.frustumCulled=false;scene.add(p);return p})();
 const dirLight=new THREE.DirectionalLight(0xffffff,1.5);scene.add(dirLight,new THREE.AmbientLight(0xffffff,.3));
 const ringMeshes=[],RING_FS=`uniform sampler2D map;uniform vec3 sun,center;uniform float radius;varying vec2 u;varying vec3 n,w;
@@ -378,16 +379,72 @@ function updatePhotoPanel(){
   $("photoPause").textContent=simPaused?"Resume time":"Pause time";
   $("photoWatermarkToggle").textContent="Watermark: "+(watermarkEnabled?"on":"off");
   $("photoWatermarkToggle").setAttribute("aria-pressed",watermarkEnabled?"true":"false");
+  $("photoSkyExposureToggle").textContent="Realistic sky: "+(photoRealisticSky?"on":"off");
+  $("photoSkyExposureToggle").setAttribute("aria-pressed",photoRealisticSky?"true":"false");
+  $("photoMilkyWayToggle").textContent="Milky Way: "+(photoMilkyWay?"on":"off");
+  $("photoMilkyWayToggle").setAttribute("aria-pressed",photoMilkyWay?"true":"false");
+  $("photoStarBrightness").value=photoStarBrightness;$("photoStarBrightnessValue").textContent=photoStarBrightness+"%";
   document.body.classList.toggle("watermark-on",photoMode&&watermarkEnabled);
+  applyPhotoSkySettings();
+}
+function applyPhotoSkySettings(){
+  const exposure=photoRealisticSky?photoSkyExposure:1;
+  if(photoState)sky.material.color.copy(photoState.skyColor).multiplyScalar(exposure);
+  stars.material.uniforms.brightness.value=photoStarBrightness/100*exposure;
+  sky.visible=photoMilkyWay;
+}
+function photoSkySpheres(){
+  if(solar.visible)return [...sm,...dwarfMeshes].map(mesh=>({mesh,radius:mesh.geometry.parameters.radius}));
+  const g=loc[focus];return g?[{mesh:g.body,radius:g.body.geometry.parameters.radius},...g.moons.map(o=>({mesh:o.mesh,radius:o.mesh.geometry.parameters.radius}))]:[];
+}
+function photoSphereCoverage(center,radius,tanH,tanV){
+  const local=cam.worldToLocal(center.clone()),depth=-local.z,distance=cam.position.distanceTo(center);
+  if(depth+radius<=0||distance<=radius)return distance<=radius?1:0;
+  const d=Math.max(depth,.001);
+  if(Math.abs(local.x)>d*tanH+radius||Math.abs(local.y)>d*tanV+radius)return 0;
+  return Math.min(1,Math.PI/4*Math.min(1,radius/(distance*tanH))*Math.min(1,radius/(distance*tanV)));
+}
+function photoSkyTarget(){
+  if(!photoRealisticSky)return 1;
+  cam.updateMatrixWorld();
+  const tanV=Math.tan(cam.fov*D2R/2),tanH=tanV*cam.aspect,spheres=photoSkySpheres().map(({mesh,radius})=>{
+    mesh.updateWorldMatrix(true,false);return{center:mesh.getWorldPosition(new THREE.Vector3()),radius}
+  });
+  const sunPosition=solar.visible?sunMesh.getWorldPosition(new THREE.Vector3()):cam.position.clone().addScaledVector(sv.clone().normalize(),18000),
+    sunRadius=solar.visible?sunMesh.geometry.parameters.radius:500;
+  let litCoverage=0;
+  spheres.forEach(({center,radius})=>{
+    const coverage=photoSphereCoverage(center,radius,tanH,tanV);if(!coverage)return;
+    const towardCamera=cam.position.clone().sub(center).normalize(),towardSun=sunPosition.clone().sub(center).normalize(),
+      phase=THREE.MathUtils.clamp(towardCamera.dot(towardSun),-1,1),
+      litFraction=(Math.acos(-phase)+phase*Math.sqrt(Math.max(0,1-phase*phase)))/Math.PI;
+    litCoverage=Math.max(litCoverage,coverage*litFraction);
+  });
+  const sunOnScreen=photoSphereCoverage(sunPosition,sunRadius,tanH,tanV)>0,
+    ray=sunPosition.clone().sub(cam.position),sunDistance=ray.length();ray.normalize();
+  const sunBlocked=spheres.some(({center,radius})=>{
+    const relative=center.clone().sub(cam.position),along=relative.dot(ray);
+    return along>0&&along<sunDistance-radius&&relative.lengthSq()-along*along<radius*radius;
+  });
+  const coverageStrength=THREE.MathUtils.smoothstep(litCoverage,.06,.3);
+  let target=1-.92*coverageStrength*(sunBlocked?1:.94);
+  if(sunOnScreen&&!sunBlocked)target=Math.min(target,.45);
+  return target;
+}
+function updatePhotoSkyExposure(dt){
+  const target=photoSkyTarget(),difference=target-photoSkyExposure,duration=difference<0?.5:1.5;
+  photoSkyExposure+=Math.sign(difference)*Math.min(Math.abs(difference),dt/duration);
+  applyPhotoSkySettings();
 }
 function enterPhotoMode(){
   if(photoMode)return;
   photoState={wasFree:freeMode,uiHidden:document.body.classList.contains("ui-hidden"),follow,simTime,simRate,simPaused,
     view:{az:view.az,el:view.el,dist:view.dist,goal:view.goal,t:view.t.clone()},
     freePos:freePos.clone(),freeVelocity:freeVelocity.clone(),freeYaw,freePitch,freeSpeed,
-    fov:cam.fov,exposure:renderer.toneMappingExposure,rotationOrder:cam.rotation.order,roll:photoRoll};
+    fov:cam.fov,exposure:renderer.toneMappingExposure,rotationOrder:cam.rotation.order,roll:photoRoll,
+    skyVisible:sky.visible,skyColor:sky.material.color.clone(),starBrightness:stars.material.uniforms.brightness.value};
   if(!freeMode)setFreeCamera(true);
-  photoMode=true;simPaused=true;document.body.classList.add("photo-mode","ui-hidden");setPhotoObjectsVisible(false);
+  photoMode=true;simPaused=true;photoSkyExposure=1;document.body.classList.add("photo-mode","ui-hidden");setPhotoObjectsVisible(false);
   updatePhotoPanel();wakePhotoPanel();
 }
 function exitPhotoMode(){
@@ -398,6 +455,7 @@ function exitPhotoMode(){
   view.az=saved.view.az;view.el=saved.view.el;view.dist=saved.view.dist;view.goal=saved.view.goal;view.t.copy(saved.view.t);
   freePos.copy(saved.freePos);freeVelocity.copy(saved.freeVelocity);freeYaw=saved.freeYaw;freePitch=saved.freePitch;freeSpeed=saved.freeSpeed;
   follow=saved.follow;photoRoll=saved.roll;cam.fov=saved.fov;cam.rotation.order=saved.rotationOrder;renderer.toneMappingExposure=saved.exposure;cam.updateProjectionMatrix();
+  sky.visible=saved.skyVisible;sky.material.color.copy(saved.skyColor);stars.material.uniforms.brightness.value=saved.starBrightness;photoSkyExposure=1;
   simTime=saved.simTime;simRate=saved.simRate;simPaused=saved.simPaused;$("timeRate").value=String(simRate);
   document.body.classList.toggle("ui-hidden",saved.uiHidden);
   if(follow)setFollow(true,saved.view.goal);else setFollow(false);
@@ -451,6 +509,9 @@ document.addEventListener("pointerdown",()=>{if(photoMode)wakePhotoPanel()},{pas
 $("photoOpen").addEventListener("click",enterPhotoMode);
 $("photoExit").addEventListener("click",exitPhotoMode);
 $("photoWatermarkToggle").addEventListener("click",()=>{watermarkEnabled=!watermarkEnabled;updatePhotoPanel();wakePhotoPanel()});
+$("photoSkyExposureToggle").addEventListener("click",()=>{photoRealisticSky=!photoRealisticSky;updatePhotoPanel();wakePhotoPanel()});
+$("photoMilkyWayToggle").addEventListener("click",()=>{photoMilkyWay=!photoMilkyWay;updatePhotoPanel();wakePhotoPanel()});
+$("photoStarBrightness").addEventListener("input",e=>{photoStarBrightness=+e.target.value;updatePhotoPanel()});
 $("photoFov").addEventListener("input",e=>{cam.fov=+e.target.value;cam.updateProjectionMatrix();updatePhotoPanel()});
 $("photoRoll").addEventListener("input",e=>{photoRoll=+e.target.value;updatePhotoPanel()});
 $("photoExposure").addEventListener("input",e=>{renderer.toneMappingExposure=+e.target.value;updatePhotoPanel()});
@@ -818,6 +879,7 @@ function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/100
     nd=Math.max(.0005,view.dist*.002);cam.position.set(Math.sin(view.az)*Math.cos(view.el)*view.dist,Math.sin(view.el)*view.dist,Math.cos(view.az)*Math.cos(view.el)*view.dist).add(view.t);
     cam.lookAt(view.t)}
   if(!freeMode&&photoMode)cam.rotation.z=photoRoll*D2R;
+  if(photoMode)updatePhotoSkyExposure(dt);
   if(Math.abs(cam.near-nd)>nd*.1){cam.near=nd;cam.updateProjectionMatrix()}
   if(t-timeUiT>250){timeUiT=t;updateTimeUI(ms)}
   stars.position.copy(cam.position);sky.position.copy(cam.position);updLabels();renderer.render(scene,cam)}
