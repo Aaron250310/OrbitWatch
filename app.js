@@ -261,7 +261,7 @@ function getLocal(i){
   const body=new THREE.Mesh(new THREE.SphereGeometry(1,160,96),planetMat(Object.assign({day:TP(i==2?r+"earth_daymap.jpg":LQ?B[i][2]:HI[i])},P,i==2?{night:TP(r+"earth_nightmap.jpg"),clouds:TP(r+"earth_clouds.jpg"),earthLook:1}:{})));
   g.body=body;tilt.add(body);if(i==2){g.cloud=earthCloudShell(body.material.uniforms.clouds.value);tilt.add(g.cloud);
     g.aurora=[1,-1].flatMap(sign=>[0,1,2].map(index=>auroraRibbon(body,sign,index)));g.aurora.forEach(a=>{a.visible=auroraVisible;body.add(a)})}
-  if(i==5){g.ring=ring(1.15,2.41,1,1);tilt.add(g.ring);enableRingShadow(body.material,g.ring,1.15,2.41,new THREE.Vector3(0,1,0))}if(P.H)tilt.add(halo(P.H,P.atm,P.k,body,i==2?5:i==3?4:9));
+  if(i==5){g.ring=ring(1.15,2.41,1,1);tilt.add(g.ring);enableRingShadow(body.material,g.ring,1.15,2.41,new THREE.Vector3(0,1,0))}if(P.H)tilt.add(halo(P.H,P.atm,P.k,body,9));
   g.mrv=[]; // surface markers parented to a moon (e.g. Apollo/Chandrayaan on the Moon), collected across all of this planet's moons
   g.moons=M.filter(m=>m[1]==i).map(m=>{const mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(m[4]/B[i][1],.012),64,48),m[5]?planetMat({day:TP(m[5]),bump:.012}):new THREE.MeshLambertMaterial({color:0x9a958c}));tilt.add(mesh);
     SURF.forEach((r,k)=>{if(r[1]!==m[0])return;const mk=makeSurfaceMarker(r[0]);
