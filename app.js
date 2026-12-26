@@ -5,7 +5,7 @@ const CT="https://celestrak.org/",AUKM=149597870.7,LQ=location.search.includes("
 const DEBRIS=["cosmos-2251-debris","iridium-33-debris","fengyun-1c-debris","cosmos-1408-debris"];
 let sats=[],byId=new Map(),pos=new Float32Array(0),sel=-1,selM=-1,selS=-1,cursor=0,follow=false,autoRot=true,autoPause=false,focus=2,curKey="visual",pts=null,orbitLine=null,model=null;
 let simTime=Date.now(),simRate=1,simPaused=false,orbitsVisible=true,labelsVisible=true,beltsVisible=true,debrisVisible=true,auroraVisible=true;
-let photoMode=false,photoRoll=0,photoState=null,photoFadeTimer=0;
+let photoMode=false,photoRoll=0,photoState=null,photoFadeTimer=0,watermarkEnabled=true;
 const orbitLines=[];
 function addOrbit(parent,line){parent.add(line);orbitLines.push(line);line.visible=orbitsVisible;return line}
 function removeOrbit(line){if(!line)return;line.parent&&line.parent.remove(line);const i=orbitLines.indexOf(line);if(i>=0)orbitLines.splice(i,1)}
@@ -376,6 +376,9 @@ function updatePhotoPanel(){
   $("photoRoll").value=photoRoll;$("photoRollValue").textContent=Math.round(photoRoll)+"°";
   $("photoExposure").value=renderer.toneMappingExposure;$("photoExposureValue").textContent=renderer.toneMappingExposure.toFixed(2)+"×";
   $("photoPause").textContent=simPaused?"Resume time":"Pause time";
+  $("photoWatermarkToggle").textContent="Watermark: "+(watermarkEnabled?"on":"off");
+  $("photoWatermarkToggle").setAttribute("aria-pressed",watermarkEnabled?"true":"false");
+  document.body.classList.toggle("watermark-on",photoMode&&watermarkEnabled);
 }
 function enterPhotoMode(){
   if(photoMode)return;
@@ -389,7 +392,7 @@ function enterPhotoMode(){
 }
 function exitPhotoMode(){
   if(!photoMode)return;
-  const saved=photoState;photoMode=false;document.body.classList.remove("photo-mode");
+  const saved=photoState;photoMode=false;document.body.classList.remove("photo-mode","watermark-on");
   setPhotoObjectsVisible(true);
   if(freeMode!==saved.wasFree)setFreeCamera(saved.wasFree);
   view.az=saved.view.az;view.el=saved.view.el;view.dist=saved.view.dist;view.goal=saved.view.goal;view.t.copy(saved.view.t);
@@ -403,18 +406,51 @@ function exitPhotoMode(){
 }
 function capturePhoto(){
   const panel=$("photoPanel"),button=$("photoCapture");panel.style.visibility="hidden";
-  renderer.render(scene,cam);
-  renderer.domElement.toBlob(blob=>{
-    panel.style.visibility="";wakePhotoPanel();
-    if(!blob){button.textContent="Capture failed";setTimeout(()=>button.textContent="Capture PNG",1800);return}
-    const url=URL.createObjectURL(blob),link=document.createElement("a");
-    link.href=url;link.download="orbit-watch-"+new Date().toISOString().replace(/[:.]/g,"-")+".png";
-    link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  },"image/png");
+  try{
+    renderer.render(scene,cam);
+    let canvas=renderer.domElement;
+    if(watermarkEnabled){
+      canvas=document.createElement("canvas");canvas.width=renderer.domElement.width;canvas.height=renderer.domElement.height;
+      const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Could not create the photo watermark canvas.");
+      ctx.drawImage(renderer.domElement,0,0);drawPhotoWatermark(ctx,canvas.width,canvas.height);
+    }
+    canvas.toBlob(blob=>{
+      panel.style.visibility="";wakePhotoPanel();
+      if(!blob){button.textContent="Capture failed";setTimeout(()=>button.textContent="Capture PNG",1800);return}
+      const url=URL.createObjectURL(blob),link=document.createElement("a");
+      link.href=url;link.download="orbit-watch-"+new Date().toISOString().replace(/[:.]/g,"-")+".png";
+      link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    },"image/png");
+  }catch(error){panel.style.visibility="";wakePhotoPanel();throw error}
+}
+function drawPhotoWatermark(ctx,width,height){
+  const scale=Math.max(.6,Math.min(width,height)/720),margin=Math.max(12,Math.min(width,height)*.025),
+    kickerSize=9*scale,nameSize=14*scale,spacing=1.6*scale,icon=22*scale,gap=8*scale,baseY=height-margin;
+  const spacedWidth=(text,font)=>{ctx.font=font;return [...text].reduce((w,char)=>w+ctx.measureText(char).width,0)+(text.length-1)*spacing};
+  const kickerFont=`300 ${kickerSize}px system-ui, Segoe UI, sans-serif`,nameFont=`300 ${nameSize}px system-ui, Segoe UI, sans-serif`;
+  const textWidth=Math.max(spacedWidth("CAPTURED ON",kickerFont),spacedWidth("orbitwatchers.netlify.app",nameFont));
+  const textX=width-margin-textWidth,iconX=textX-icon-gap;
+  ctx.save();ctx.textBaseline="alphabetic";ctx.shadowColor="rgba(0,0,0,.75)";ctx.shadowBlur=4*scale;ctx.shadowOffsetY=1*scale;
+  ctx.fillStyle="rgba(222,239,255,.66)";ctx.font=kickerFont;
+  let x=textX;for(const char of "CAPTURED ON"){ctx.fillText(char,x,baseY-17*scale);x+=ctx.measureText(char).width+spacing}
+  ctx.font=nameFont;const gradient=ctx.createLinearGradient(textX,0,textX+textWidth,0);
+  gradient.addColorStop(0,"#ffffff");gradient.addColorStop(1,"#c8e6ff");ctx.fillStyle=gradient;
+  ctx.fillText("orbitwatchers.netlify.app",textX,baseY);
+  const cx=iconX+icon/2,cy=baseY-9*scale;
+  ctx.translate(cx,cy);ctx.rotate(-.42);ctx.beginPath();ctx.ellipse(0,0,9*scale,3.8*scale,0,0,Math.PI*2);
+  ctx.strokeStyle="rgba(226,241,255,.9)";ctx.lineWidth=Math.max(.7,scale*.65);ctx.stroke();
+  ctx.beginPath();ctx.arc(0,0,1.8*scale,0,Math.PI*2);ctx.fillStyle="#fff";ctx.fill();
+  ctx.translate(7*scale,-4*scale);ctx.rotate(.84);ctx.fillStyle="#eaf5ff";ctx.fillRect(-1.5*scale,-1.5*scale,3*scale,3*scale);
+  ctx.strokeStyle="#d7ecff";ctx.beginPath();ctx.moveTo(-1.5*scale,0);ctx.lineTo(-5*scale,0);ctx.moveTo(1.5*scale,0);ctx.lineTo(5*scale,0);
+  ctx.moveTo(0,-1.5*scale);ctx.lineTo(0,-5*scale);ctx.stroke();ctx.restore();
 }
 const photoPanel=$("photoPanel");
-photoPanel.addEventListener("pointerdown",wakePhotoPanel);photoPanel.addEventListener("input",wakePhotoPanel);
+photoPanel.addEventListener("input",wakePhotoPanel);
+document.addEventListener("pointermove",()=>{if(photoMode)wakePhotoPanel()},{passive:true});
+document.addEventListener("pointerdown",()=>{if(photoMode)wakePhotoPanel()},{passive:true});
 $("photoOpen").addEventListener("click",enterPhotoMode);
+$("photoExit").addEventListener("click",exitPhotoMode);
+$("photoWatermarkToggle").addEventListener("click",()=>{watermarkEnabled=!watermarkEnabled;updatePhotoPanel();wakePhotoPanel()});
 $("photoFov").addEventListener("input",e=>{cam.fov=+e.target.value;cam.updateProjectionMatrix();updatePhotoPanel()});
 $("photoRoll").addEventListener("input",e=>{photoRoll=+e.target.value;updatePhotoPanel()});
 $("photoExposure").addEventListener("input",e=>{renderer.toneMappingExposure=+e.target.value;updatePhotoPanel()});
