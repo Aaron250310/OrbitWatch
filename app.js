@@ -25,7 +25,7 @@ const M=[["Moon",2,384400,27.3217,1737,"moon/moon.jpg"],["Phobos",3,9376,.3189,1
 
 /* ---------- renderer / scene ---------- */
 const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:"high-performance"});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1));renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.001,40000);
 const TL=new THREE.TextureLoader().setCrossOrigin("anonymous"),tc={},fb=(t,u)=>{const f=u.includes("/8k_")?u.replace("/8k_","/4k_"):u.includes("/4k_")?u.replace("/4k_","/2k_"):null;if(f)new THREE.ImageLoader().load(f,i=>{t.image=i;t.needsUpdate=true},undefined,()=>fb(t,f))}, // 8k missing -> try 4k -> 2k
   tex=u=>tc[u]||(tc[u]=(()=>{const t=TL.load(u,undefined,undefined,()=>fb(t,u));t.anisotropy=16;return t})());
@@ -54,10 +54,10 @@ vec4 scatter(vec3 ro,vec3 rd,float tMax){
  float groundC=dot(offset,offset)-radius*radius,groundDisc=b*b-groundC;
  if(groundDisc>=0.){float ground=-b-sqrt(groundDisc);if(ground>0.)end=min(end,ground);}
  if(end<=start)return vec4(0.);
- float ds=(end-start)/32.,opticalDepth=0.,shadowWidth=max(.08,H/radius*4.0);
+ float ds=(end-start)/12.,opticalDepth=0.,shadowWidth=max(.08,H/radius*4.0);
  float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
  vec3 radiance=vec3(0.),sunDir=normalize(sun);
- for(int i=0;i<32;i++){
+ for(int i=0;i<12;i++){
   vec3 p=ro+rd*(start+(float(i)+jitter)*ds),radial=p-center;
   float sampleRadius=length(radial),height=max(sampleRadius-radius,0.),density=exp(-height/H);
   float lightDot=dot(radial/max(sampleRadius,.0001),sunDir);
@@ -68,8 +68,8 @@ vec4 scatter(vec3 ro,vec3 rd,float tMax){
   float phase=.55+.45*pow(max(dot(-rd,sunDir),0.),2.);
   radiance+=sampleColor*(optical*phase);opticalDepth+=optical;
  }
- float alpha=1.-exp(-opticalDepth*k*.08);
- return vec4(radiance/max(opticalDepth,.0001),alpha);
+ float alpha=1.-exp(-opticalDepth*k*.22);
+ return vec4(radiance/max(opticalDepth,.0001)*1.4,alpha);
 }`;
 const PFS=`uniform sampler2D day,night,clouds;uniform vec3 sun,scatterColor,center;uniform float bump,ak,ns,cl,oc,radius,atmH,atmK;varying vec2 u;varying vec3 n,w;
 #define H atmH
