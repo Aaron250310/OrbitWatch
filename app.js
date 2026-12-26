@@ -100,19 +100,10 @@ vec4 scatter(vec3 ro,vec3 rd,float tMax){
  float alpha=1.-exp(-opticalDepth*k*(earthLook>.5?.4:.22));
  return vec4(radiance/max(opticalDepth,.0001)*(earthLook>.5?1.8:1.4),alpha);
 }`;
-const EARTH_HAZE_GLSL=`
-vec4 earthHaze(vec4 haze,vec3 viewDir,float mu){
- float grazing=1.-clamp(mu,0.,1.),towardSun=pow(max(dot(viewDir,normalize(sun)),0.),12.);
- vec3 horizon=mix(vec3(.12,.34,.78),vec3(.76,.93,1.),towardSun);
- haze.rgb=mix(haze.rgb,horizon,.18+.3*pow(grazing,2.));
- haze.a*=.02+.74*pow(grazing,4.);
- return haze;
-}`;
 const PFS=`uniform sampler2D day,night,clouds;uniform vec3 sun,scatterColor,center,sunsetColor;uniform float bump,ak,ns,cl,oc,radius,atmH,atmK,earthLook;varying vec2 u;varying vec3 n,w;
 #define H atmH
 #define k atmK
 ${SCATTER_GLSL}
-${EARTH_HAZE_GLSL}
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 uniform vec3 ringNormal,moonPos[8];uniform float ringInner,ringOuter,ringEnabled,moonRadius[8],moonCount;uniform sampler2D ringMap;
 float ringVisibility(vec3 point){if(ringEnabled<.5)return 1.;float denom=dot(sun,ringNormal);if(abs(denom)<.0001)return 1.;
@@ -139,14 +130,14 @@ void main(){
  float mu=max(dot(Ng,V),0.);
  col*=mix(1.,mix(.6,1.,pow(mu,.3)),min(ak,1.));
  vec3 nl=vec3(0.);
- if(ns>.5){vec3 lightTex=lin(texture2D(night,u).rgb);float city=max(max(lightTex.r,lightTex.g),lightTex.b),outskirts=smoothstep(.01,.18,city)*.07,core=smoothstep(.22,.8,city)*.45;
+ if(ns>.5){vec3 lightTex=lin(texture2D(night,u).rgb);float city=max(max(lightTex.r,lightTex.g),lightTex.b),outskirts=smoothstep(.01,.18,city)*.22,core=smoothstep(.22,.8,city)*1.5;
    nl=(earthLook>.5?vec3(1.,.62,.27):vec3(1.))*((earthLook>.5?outskirts+core:city*2.2))*(1.-smoothstep(-.15,.08,dg))*(1.-cld*.85);}
  if(earthLook>.5){float nightMix=1.-smoothstep(-.2,.1,dg);
-   vec3 nightBase=mix(vec3(.006,.008,.013),vec3(.0015,.004,.014),ocean);nightBase+=alb*.0015;
-   col=mix(col,nightBase,nightMix)*2.6+nl+alb*.001;
+   vec3 nightBase=mix(vec3(.004,.0045,.005),vec3(.0004,.0012,.0035),ocean);nightBase+=alb*.003;
+   col=mix(col,nightBase,nightMix)*2.6+nl+alb*.003;
  }else col=col*2.6+nl+alb*(.012+.03*ak)*(scatterColor*.5+.5);
  if(atmH>0.){vec3 ray=normalize(w-cameraPosition);float tMax=length(w-cameraPosition);vec4 haze=scatter(cameraPosition,ray,tMax);
-   if(earthLook>.5)haze=earthHaze(haze,V,mu);
+   if(earthLook>.5){float towardSun=pow(max(dot(V,sun),0.),12.),grazing=1.-max(mu,0.);haze.rgb=mix(haze.rgb,vec3(.48,.64,.86),towardSun*.42);haze.a*=.12+.55*pow(grazing,4.);}
    col=mix(col,haze.rgb,haze.a);}
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
@@ -159,21 +150,16 @@ function planetMat(o){return new THREE.ShaderMaterial({extensions:{derivatives:t
   moonPos:{value:Array.from({length:8},()=>new THREE.Vector3())},moonRadius:{value:new Float32Array(8)},moonCount:{value:0},
   bump:{value:o.bump||0},ak:{value:o.ak||0},ns:{value:o.night?1:0},cl:{value:o.clouds?1:0},oc:{value:o.ocean?1:0},earthLook:{value:o.earthLook||0}}})}
 function enableRingShadow(material,mesh,inner,outer,normal){const u=material.uniforms;u.ringEnabled.value=1;u.ringInner.value=inner;u.ringOuter.value=outer;u.ringMap.value=mesh.material.uniforms.map.value;u.ringNormal.value.copy(normal)}
-const CLOUD_FS=`uniform sampler2D clouds;uniform vec3 sun,scatterColor;varying vec2 u;varying vec3 n,w;
-void main(){float cloudSample=texture2D(clouds,u).r,cover=smoothstep(.04,.55,cloudSample),dg=dot(normalize(n),normalize(sun));
- float day=smoothstep(-.12,.22,dg),mu=max(dot(normalize(n),normalize(cameraPosition-w)),0.),grazing=1.-mu;
- vec3 sunTransmission=exp(-scatterColor*.25/(max(dg,0.)+.025));
- vec3 color=mix(vec3(.11,.17,.27),vec3(1.4)*sunTransmission,day)*( .9+.18*cloudSample);
- float towardSun=pow(max(dot(normalize(cameraPosition-w),normalize(sun)),0.),12.);
- vec3 horizon=mix(vec3(.12,.34,.78),vec3(.76,.93,1.),towardSun);
- color=mix(color,horizon,.62*pow(grazing,3.));
- float cloudFade=1.-smoothstep(.45,1.,grazing);
- gl_FragColor=vec4(color,cover*mix(.018,.88,day)*cloudFade);
+const CLOUD_FS=`uniform sampler2D clouds;uniform vec3 sun;varying vec2 u;varying vec3 n;
+void main(){float cover=smoothstep(.08,.5,texture2D(clouds,u).r),dg=dot(normalize(n),normalize(sun));
+ float day=smoothstep(-.22,.08,dg),lowSun=smoothstep(-.18,-.02,dg)*(1.-smoothstep(.02,.28,dg));
+ vec3 color=mix(vec3(.012,.018,.027),vec3(.95),day);color=mix(color,vec3(.62,.49,.36),lowSun*.52);
+ gl_FragColor=vec4(color,cover*mix(.35,.92,day));
  #include <tonemapping_fragment>
  #include <encodings_fragment>
 }`;
-function earthCloudShell(map,scatterColor){const m=new THREE.Mesh(new THREE.SphereGeometry(1.004,160,96),new THREE.ShaderMaterial({vertexShader:VS,fragmentShader:CLOUD_FS,transparent:true,depthWrite:false,
- uniforms:{clouds:{value:map},sun:{value:new THREE.Vector3(1,0,0)},scatterColor:{value:scatterColor}}}));
+function earthCloudShell(map){const m=new THREE.Mesh(new THREE.SphereGeometry(1.004,160,96),new THREE.ShaderMaterial({vertexShader:VS,fragmentShader:CLOUD_FS,transparent:true,depthWrite:false,
+ uniforms:{clouds:{value:map},sun:{value:new THREE.Vector3(1,0,0)}}}));
  m.raycast=()=>{};return m}
 const AURORA_NOISE=`float hash2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash2(i),hash2(i+vec2(1.,0.)),f.x),mix(hash2(i+vec2(0.,1.)),hash2(i+vec2(1.,1.)),f.x),f.y);}`;
@@ -186,7 +172,7 @@ void main(){
  float widthNoise=.55+.8*noise2(loop*4.2+vec2(seed*1.7,time*.011));
  float angle=baseAngle+(broad-.5)*.075+(fold-.5)*.035+(vUv.y-.5)*ribbonWidth*widthNoise;
  vec3 radial=normalize(pole*cos(angle)+(tangentA*cos(phase)+tangentB*sin(phase))*sin(angle));
- vec3 localPosition=radial*(1.018+.05*vUv.y);
+ vec3 localPosition=radial*(1.015+.035*vUv.y);
  vec4 worldPosition=modelMatrix*vec4(localPosition,1.);
  vWorldNormal=normalize(mat3(modelMatrix)*radial);vWorldPosition=worldPosition.xyz;
  gl_Position=projectionMatrix*viewMatrix*worldPosition;
@@ -202,12 +188,12 @@ void main(){
  float detail=noise2(detailQ),detailFade=1.-smoothstep(.1,.42,max(fwidth(detailQ.x),fwidth(detailQ.y)));
  vec2 rayQ=loop*vec2(22.,7.)+vec2(height*2.2+seed,time*.015)+warp*1.6;
  float rays=noise2(rayQ),rayFade=1.-smoothstep(.1,.42,max(fwidth(rayQ.x),fwidth(rayQ.y)));
- float patchMask=smoothstep(.38,.8,broad+(detail-.5)*.14*detailFade);
+ float patchMask=smoothstep(.48,.73,broad+(detail-.5)*.18*detailFade);
  float sunDot=dot(normalize(vWorldNormal),normalize(sun)),night=1.-smoothstep(-.17,.08,sunDot);
  vec3 viewDir=normalize(cameraPosition-vWorldPosition);
- float facing=abs(dot(normalize(vWorldNormal),viewDir)),edgeFade=smoothstep(.005,.28,facing);
+ float facing=abs(dot(normalize(vWorldNormal),viewDir)),edgeFade=smoothstep(.025,.2,facing);
  float distanceFade=smoothstep(.025,.085,length(cameraPosition-vWorldPosition));
- float lower=smoothstep(0.,.16,height),upper=1.-smoothstep(.7,1.,height);
+ float lower=smoothstep(0.,.12,height),upper=1.-smoothstep(.77,1.,height);
  float rise=smoothstep(.25,.78,height);
  vec3 color=mix(vec3(.1,.86,.4),vec3(.48,.13,.48),rise*.58);
  float glow=patchMask*(.84+.18*smoothstep(.46,.78,rays)*rayFade)*night*edgeFade*distanceFade*lower*upper*(.78+.42*max(-sunDot,0.));
@@ -253,19 +239,16 @@ sunGlow.scale.set(12000,12000,1);sunCore.scale.set(1000,1000,1);scene.add(sunGlo
 // soft atmospheric halo outside the disc: density falls off exponentially with altitude, brightens toward the sun, reddens at the terminator
 const atmos=[];
 function halo(H,col,k,body,shellScale=9){const earthLook=body.material.uniforms.earthLook.value,m=new THREE.Mesh(new THREE.SphereGeometry(body.geometry.parameters.radius+H*shellScale,96,64),new THREE.ShaderMaterial({side:THREE.BackSide,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
- uniforms:{sun:{value:new THREE.Vector3(1,0,0)},scatterColor:{value:new THREE.Color(col)},sunsetColor:{value:body.material.uniforms.sunsetColor.value},H:{value:H},k:{value:k},center:{value:new THREE.Vector3()},radius:{value:body.geometry.parameters.radius},earthLook:{value:earthLook}},
+ uniforms:{sun:{value:new THREE.Vector3(1,0,0)},scatterColor:{value:new THREE.Color(col)},sunsetColor:{value:body.material.uniforms.sunsetColor.value},H:{value:H},k:{value:k},center:{value:new THREE.Vector3()},radius:{value:body.geometry.parameters.radius},earthLook:{value:earthLook},earthRim:{value:earthLook}},
  vertexShader:"varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
- fragmentShader:`uniform vec3 sun,scatterColor,center,sunsetColor;uniform float H,k,radius,earthLook;varying vec3 w;
+ fragmentShader:`uniform vec3 sun,scatterColor,center,sunsetColor;uniform float H,k,radius,earthLook,earthRim;varying vec3 w;
 ${SCATTER_GLSL}
-${EARTH_HAZE_GLSL}
-void main(){vec3 rd=normalize(w-cameraPosition);float tMax=length(w-cameraPosition);vec4 haze=scatter(cameraPosition,rd,tMax);
- if(earthLook>.5){vec3 viewDir=normalize(cameraPosition-w),normal=normalize(w-center);haze=earthHaze(haze,viewDir,max(dot(normal,viewDir),0.));}
- gl_FragColor=haze;
+void main(){vec3 rd=normalize(w-cameraPosition);float tMax=length(w-cameraPosition);vec4 haze=scatter(cameraPosition,rd,tMax);haze.rgb*=mix(1.,.82,earthRim);haze.a*=mix(1.,.72,earthRim);gl_FragColor=haze;
  #include <tonemapping_fragment>
  #include <encodings_fragment>
 }`}));m.userData.body=body;atmos.push(m);return m}
 const POLE=[[281.01,61.45],[272.76,67.16],null,[317.68,52.89],[268.06,64.5],[40.59,83.54],[257.31,-15.18],[299.36,43.46]]; // spin-axis RA/Dec (J2000)
-const PRM=[{bump:.02},{ak:1.1,atm:0xffcc88,H:.02,k:1},{ocean:1,night:1,clouds:1,bump:.006,ak:1,atm:0x5f9bff,H:.002,k:.9},{bump:.009,ak:.35,atm:0xd9a07a,H:.01,k:.35},
+const PRM=[{bump:.02},{ak:1.1,atm:0xffcc88,H:.02,k:1},{ocean:1,night:1,clouds:1,bump:.006,ak:1,atm:0x5f9bff,H:.012,k:.9},{bump:.009,ak:.35,atm:0xd9a07a,H:.01,k:.35},
   {ak:.35,atm:0xcdb593,H:.012,k:.2},{ak:.35,atm:0xd9c08c,H:.012,k:.2},{ak:.6,atm:0x7fdfff,H:.02,k:.7},{ak:.6,atm:0x4a66ff,H:.02,k:.8,sunsetColor:[.7,.36,.48]}];
 const loc={};
 function disposeLocal(k){const g=loc[k];scene.remove(g);g.traverse(o=>{const ix=atmos.indexOf(o);if(ix>=0)atmos.splice(ix,1);if(o.geometry)o.geometry.dispose();const m=o.material;
@@ -276,9 +259,9 @@ function getLocal(i){
   if(POLE[i]){const ra=POLE[i][0]*D2R,de=POLE[i][1]*D2R,x=Math.cos(de)*Math.cos(ra),y=Math.cos(de)*Math.sin(ra),z=Math.sin(de);
     tilt.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(x,-y*.3978+z*.9175,-(y*.9175+z*.3978)).normalize())}
   const body=new THREE.Mesh(new THREE.SphereGeometry(1,160,96),planetMat(Object.assign({day:TP(i==2?r+"earth_daymap.jpg":LQ?B[i][2]:HI[i])},P,i==2?{night:TP(r+"earth_nightmap.jpg"),clouds:TP(r+"earth_clouds.jpg"),earthLook:1}:{})));
-  g.body=body;tilt.add(body);if(i==2){g.cloud=earthCloudShell(body.material.uniforms.clouds.value,body.material.uniforms.scatterColor.value);tilt.add(g.cloud);
+  g.body=body;tilt.add(body);if(i==2){g.cloud=earthCloudShell(body.material.uniforms.clouds.value);tilt.add(g.cloud);
     g.aurora=[1,-1].flatMap(sign=>[0,1,2].map(index=>auroraRibbon(body,sign,index)));g.aurora.forEach(a=>{a.visible=auroraVisible;body.add(a)})}
-  if(i==5){g.ring=ring(1.15,2.41,1,1);tilt.add(g.ring);enableRingShadow(body.material,g.ring,1.15,2.41,new THREE.Vector3(0,1,0))}if(P.H)tilt.add(halo(P.H,P.atm,P.k,body,i==2?9:i==3?4:9));
+  if(i==5){g.ring=ring(1.15,2.41,1,1);tilt.add(g.ring);enableRingShadow(body.material,g.ring,1.15,2.41,new THREE.Vector3(0,1,0))}if(P.H)tilt.add(halo(P.H,P.atm,P.k,body,i==2?5:i==3?4:9));
   g.mrv=[]; // surface markers parented to a moon (e.g. Apollo/Chandrayaan on the Moon), collected across all of this planet's moons
   g.moons=M.filter(m=>m[1]==i).map(m=>{const mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(m[4]/B[i][1],.012),64,48),m[5]?planetMat({day:TP(m[5]),bump:.012}):new THREE.MeshLambertMaterial({color:0x9a958c}));tilt.add(mesh);
     SURF.forEach((r,k)=>{if(r[1]!==m[0])return;const mk=makeSurfaceMarker(r[0]);
@@ -505,8 +488,8 @@ function drawPhotoWatermark(ctx,width,height){
   const kickerFont=`300 ${kickerSize}px system-ui, Segoe UI, sans-serif`,nameFont=`300 ${nameSize}px system-ui, Segoe UI, sans-serif`;
   const textWidth=Math.max(spacedWidth("CAPTURED ON",kickerFont),spacedWidth("orbitwatchers.netlify.app",nameFont));
   const textX=width-margin-textWidth,iconX=textX-icon-gap;
-  ctx.save();ctx.textBaseline="alphabetic";ctx.shadowColor="rgba(0,0,0,.98)";ctx.shadowBlur=8*scale;ctx.shadowOffsetY=2*scale;
-  ctx.fillStyle="rgba(222,239,255,.92)";ctx.font=kickerFont;
+  ctx.save();ctx.textBaseline="alphabetic";ctx.shadowColor="rgba(0,0,0,.75)";ctx.shadowBlur=4*scale;ctx.shadowOffsetY=1*scale;
+  ctx.fillStyle="rgba(222,239,255,.66)";ctx.font=kickerFont;
   let x=textX;for(const char of "CAPTURED ON"){ctx.fillText(char,x,baseY-17*scale);x+=ctx.measureText(char).width+spacing}
   ctx.font=nameFont;const gradient=ctx.createLinearGradient(textX,0,textX+textWidth,0);
   gradient.addColorStop(0,"#ffffff");gradient.addColorStop(1,"#c8e6ff");ctx.fillStyle=gradient;
