@@ -137,7 +137,7 @@ void main(){
    col=mix(col,nightBase,nightMix)*2.6+nl+alb*.003;
  }else col=col*2.6+nl+alb*(.012+.03*ak)*(scatterColor*.5+.5);
  if(atmH>0.){vec3 ray=normalize(w-cameraPosition);float tMax=length(w-cameraPosition);vec4 haze=scatter(cameraPosition,ray,tMax);
-   if(earthLook>.5){float towardSun=pow(max(dot(V,sun),0.),12.),grazing=1.-max(mu,0.);haze.rgb=mix(haze.rgb,vec3(.48,.64,.86),towardSun*.42);haze.a*=.12+.55*pow(grazing,4.);}
+   if(earthLook>.5){float grazing=1.-max(mu,0.);haze.rgb*=.82;haze.a*=mix(.12,.72,pow(grazing,3.));}
    col=mix(col,haze.rgb,haze.a);}
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
