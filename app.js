@@ -143,7 +143,7 @@ void main(){
    nl=(earthLook>.5?vec3(1.,.62,.27):vec3(1.))*((earthLook>.5?outskirts+core:city*2.2))*(1.-smoothstep(-.15,.08,dg))*(1.-cld*.85);}
  if(earthLook>.5){float nightMix=1.-smoothstep(-.2,.1,dg);
    vec3 nightBase=mix(vec3(.006,.008,.013),vec3(.0015,.004,.014),ocean);nightBase+=alb*.0015;
-   col=mix(col,nightBase,nightMix)*2.6+nl+alb*.001;
+   col=(col+nightBase*.4*nightMix)*2.6+nl+alb*.001;
  }else col=col*2.6+nl+alb*(.012+.03*ak)*(scatterColor*.5+.5);
  if(atmH>0.){vec3 ray=normalize(w-cameraPosition);float tMax=length(w-cameraPosition);vec4 haze=scatter(cameraPosition,ray,tMax);
    if(earthLook>.5)haze=earthHaze(haze,V,mu);
