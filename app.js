@@ -50,6 +50,7 @@ function kep(p,T){const[a0,a1,e0,e1,i0,i1,l0,l1,w0,w1,o0,o1]=p,a=a0+a1*T,e=e0+e1
 /* ---- planet shader: linear-light shading, relief from the texture, atmosphere haze, ocean glint, night lights, cloud shadows, filmic tone-map ---- */
 const VS="varying vec2 u;varying vec3 n,w;void main(){u=uv;n=mat3(modelMatrix)*normal;w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}";
 const SCATTER_GLSL=`
+vec3 sunT(float mu,float dens){float am=1./(max(mu,0.)+.025);return exp(-scatterColor*.25*am*dens);}
 vec4 scatter(vec3 ro,vec3 rd,float tMax){
  vec3 offset=ro-center;rd=normalize(rd);
  float b=dot(offset,rd),outer=radius+H*9.,c=dot(offset,offset)-outer*outer,disc=b*b-c;
@@ -66,9 +67,8 @@ vec4 scatter(vec3 ro,vec3 rd,float tMax){
   float sampleRadius=length(radial),height=max(sampleRadius-radius,0.),density=exp(-height/H);
   float lightDot=dot(radial/max(sampleRadius,.0001),sunDir);
   float horizon=-sqrt(max(1.-radius*radius/(sampleRadius*sampleRadius),0.));
-  float shadow=smoothstep(horizon-shadowWidth,horizon+shadowWidth,lightDot),sunlight=smoothstep(-.1,.25,lightDot),optical=density*ds/H*shadow*sunlight;
-  float sunset=1.-smoothstep(0.,.12,abs(lightDot));
-  vec3 sampleColor=mix(scatterColor,vec3(1.,.45,.25),sunset);
+  float shadow=smoothstep(horizon-shadowWidth,horizon+shadowWidth,lightDot),sunlight=smoothstep(-.18,.2,lightDot),optical=density*ds/H*shadow*sunlight;
+  vec3 sampleColor=scatterColor*sunT(lightDot,density);
   float phase=.55+.45*pow(max(dot(-rd,sunDir),0.),2.);
   radiance+=sampleColor*(optical*phase);opticalDepth+=optical;
  }
@@ -85,15 +85,15 @@ void main(){
  vec4 t=texture2D(day,u);vec3 alb=lin(t.rgb);
  float ocean=oc>.5?smoothstep(0.,.12,t.b-max(t.r,t.g)*1.1+.05):0.;
  if(bump>0.){float h=dot(t.rgb,vec3(.3,.59,.11)),bs=bump*(1.-ocean);vec2 fw=fwidth(u);bs*=1.-smoothstep(.0007,.0035,max(fw.x,fw.y));vec3 sx=dFdx(w),sy=dFdy(w),r1=cross(sy,N),r2=cross(N,sx);float det=dot(sx,r1);vec3 g=dFdx(h)*r1+dFdy(h)*r2;float gl=length(g);if(gl>0.)g*=min(gl,.6)/gl;N=normalize(abs(det)*N-sign(det)*bs*g);}
- float dg=dot(Ng,sun),d=dot(N,sun),wr=.2*ak,lit=clamp((d+wr)/(1.+wr),0.,1.)*smoothstep(-.1,.08,dg);
+ float dg=dot(Ng,sun),d=dot(N,sun),wr=.2*ak,lit=clamp((d+wr)/(1.+wr),0.,1.)*smoothstep(-.12,.22,dg);
  float cld=0.,cs=0.;if(cl>.5){cld=texture2D(clouds,u).r;cs=texture2D(clouds,u+vec2(.0022,-.0012)).r;}
- vec3 col=alb*lit*(1.-.45*cs);
+ vec3 col=alb*lit*(1.-.45*cs)*sunT(dg,1.);
  vec3 Hh=normalize(sun+V);float nh=max(dot(N,Hh),0.);
- col+=vec3(1.,.93,.8)*ocean*(1.-cld)*(pow(nh,500.)*1.6+pow(nh,60.)*.1)*lit;
- col=mix(col,vec3(.92)*lit,cld*.9);
+ col+=vec3(1.,.93,.8)*ocean*(1.-cld)*(pow(nh,500.)*1.6+pow(nh,60.)*.1)*lit*sunT(dg,1.);
+ col=mix(col,vec3(.92)*lit*sunT(dg,1.),cld*.9);
  float mu=max(dot(Ng,V),0.);
  col*=mix(1.,mix(.6,1.,pow(mu,.3)),min(ak,1.));
- vec3 nl=ns>.5?lin(texture2D(night,u).rgb)*2.2*(1.-smoothstep(-.12,.06,dg))*(1.-cld*.85):vec3(0.);
+ vec3 nl=ns>.5?lin(texture2D(night,u).rgb)*2.2*(1.-smoothstep(-.15,.08,dg))*(1.-cld*.85):vec3(0.);
  col=col*2.6+nl+alb*(.012+.03*ak)*(scatterColor*.5+.5);
  if(atmH>0.){vec3 ray=normalize(w-cameraPosition);float tMax=length(w-cameraPosition);vec4 haze=scatter(cameraPosition,ray,tMax);col=mix(col,haze.rgb,haze.a);}
  col=vec3(1.)-exp(-col*1.15);gl_FragColor=vec4(pow(col,vec3(1./2.2)),1.);}`;
