@@ -58,6 +58,14 @@ small{color:var(--mut)}
 .lb{position:fixed;left:0;top:0;pointer-events:none;color:#cfe0ff;font-size:12px;text-shadow:0 0 4px #000;display:none;white-space:nowrap}
 #cr{position:fixed;bottom:2px;right:8px;font-size:11px;color:var(--mut)}
 body.ui-hidden #bar,body.ui-hidden #left,body.ui-hidden #info,body.ui-hidden #res,body.ui-hidden #dock,body.ui-hidden #timebar,body.ui-hidden #cr,body.ui-hidden #labels,body.ui-hidden #joy{display:none!important}
+#photoPanel{display:none;position:fixed;z-index:6;top:12px;right:12px;width:min(290px,calc(100vw - 24px));grid-template-columns:1fr 1fr;gap:7px;padding:9px;background:rgba(13,21,34,.9);border:1px solid var(--line);border-radius:9px;backdrop-filter:blur(8px);transition:opacity .6s}
+#photoPanel label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 6px;font-size:12px;color:var(--mut)}
+#photoPanel input{grid-column:1/-1;width:100%;padding:0;accent-color:var(--sat)}
+#photoPanel button{padding:5px 7px;font-size:12px}
+#photoPanel .photo-wide{grid-column:1/-1}
+body.photo-mode #photoPanel{display:grid}
+body.photo-mode #photoPanel.sleeping{opacity:.24}
+body.photo-mode #photoPanel:hover,body.photo-mode #photoPanel:focus-within{opacity:1}
 @media(max-width:700px){
  #bar{top:8px;left:8px;right:8px;gap:5px}
  #bar input{flex:1;min-width:150px;width:auto}
@@ -71,6 +79,8 @@ body.ui-hidden #bar,body.ui-hidden #left,body.ui-hidden #info,body.ui-hidden #re
  #timeWarning{flex-basis:100%;text-align:center}
  #cr{display:none}
  #joy{bottom:125px;left:14px}
+ #photoPanel{top:auto;right:8px;bottom:8px;width:min(270px,calc(100vw - 16px));gap:5px;padding:7px}
+ #photoPanel button{min-height:36px}
  body.freecam #info{left:132px;right:8px;width:auto}
 }
 </style>
@@ -80,6 +90,7 @@ body.ui-hidden #bar,body.ui-hidden #left,body.ui-hidden #info,body.ui-hidden #re
   <input id="q" placeholder="Search name · NORAD ID + Enter" aria-label="Search">
   <button id="rot">Auto-rotate: on</button>
   <button id="free" title="F to toggle · WASD move · Q/E down/up · drag to look · wheel adjusts speed · Shift boost">Free camera: off</button>
+  <button id="photoOpen" type="button" aria-label="Open photo mode">📷 Photo</button>
   <button id="glb">Globe view</button>
   <span class="chip" id="freeHint" style="display:none">WASD/QE · drag to look · wheel speed · Shift boost</span>
   <span class="chip" id="stat">Loading…</span>
@@ -118,6 +129,13 @@ body.ui-hidden #bar,body.ui-hidden #left,body.ui-hidden #info,body.ui-hidden #re
 </div>
 <div id="joy" aria-label="Free-camera movement joystick"><div id="stick"></div></div><div id="cr">Textures © Solar System Scope (CC BY 4.0) · Orbits: NASA/JPL · Satellites: CelesTrak</div>
 <aside id="info" aria-live="polite"><button id="x" aria-label="Close">×</button><div id="ib"></div></aside>
+<aside id="photoPanel" aria-label="Photo mode controls">
+  <label>FOV <output id="photoFovValue">45°</output><input id="photoFov" type="range" min="10" max="100" value="45" aria-label="Field of view"></label>
+  <label>Roll <output id="photoRollValue">0°</output><input id="photoRoll" type="range" min="-180" max="180" value="0" aria-label="Camera roll"></label>
+  <label class="photo-wide">Exposure <output id="photoExposureValue">1.00×</output><input id="photoExposure" type="range" min="0.1" max="3" step="0.05" value="1" aria-label="Exposure"></label>
+  <button id="photoPause" type="button">Pause time</button>
+  <button id="photoCapture" type="button">Capture PNG</button>
+</aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>

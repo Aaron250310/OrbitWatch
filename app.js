@@ -5,6 +5,7 @@ const CT="https://celestrak.org/",AUKM=149597870.7,LQ=location.search.includes("
 const DEBRIS=["cosmos-2251-debris","iridium-33-debris","fengyun-1c-debris","cosmos-1408-debris"];
 let sats=[],byId=new Map(),pos=new Float32Array(0),sel=-1,selM=-1,selS=-1,cursor=0,follow=false,autoRot=true,autoPause=false,focus=2,curKey="visual",pts=null,orbitLine=null,model=null;
 let simTime=Date.now(),simRate=1,simPaused=false,orbitsVisible=true,labelsVisible=true,beltsVisible=true,debrisVisible=true,auroraVisible=true;
+let photoMode=false,photoRoll=0,photoState=null,photoFadeTimer=0;
 const orbitLines=[];
 function addOrbit(parent,line){parent.add(line);orbitLines.push(line);line.visible=orbitsVisible;return line}
 function removeOrbit(line){if(!line)return;line.parent&&line.parent.remove(line);const i=orbitLines.indexOf(line);if(i>=0)orbitLines.splice(i,1)}
@@ -356,9 +357,75 @@ function setFreeCamera(on){
 }
 function updateFreeHint(){freeHint.textContent="WASD/QE · drag to look · speed "+freeSpeed.toFixed(1)+"x · Shift boost"}
 freeBtn.addEventListener("click",()=>setFreeCamera(!freeMode));
+function photoObjects(){
+  const objects=[...orbitLines,pts,scSolar,marker,model];
+  Object.keys(loc).forEach(k=>{const g=loc[k];if(!g)return;objects.push(g.sp,...g.rv.map(o=>o.mesh),...g.mrv.map(o=>o.mesh))});
+  return objects.filter(Boolean);
+}
+function setPhotoObjectsVisible(visible){
+  if(visible){photoState.hidden.forEach(([o,v])=>{if(o)o.visible=v});return}
+  const seen=new Set();photoState.hidden=[];
+  photoObjects().forEach(o=>{if(!seen.has(o)){seen.add(o);photoState.hidden.push([o,o.visible]);o.visible=false}});
+}
+function wakePhotoPanel(){
+  const panel=$("photoPanel");panel.classList.remove("sleeping");clearTimeout(photoFadeTimer);
+  photoFadeTimer=setTimeout(()=>panel.classList.add("sleeping"),3500);
+}
+function updatePhotoPanel(){
+  $("photoFov").value=cam.fov;$("photoFovValue").textContent=cam.fov+"°";
+  $("photoRoll").value=photoRoll;$("photoRollValue").textContent=Math.round(photoRoll)+"°";
+  $("photoExposure").value=renderer.toneMappingExposure;$("photoExposureValue").textContent=renderer.toneMappingExposure.toFixed(2)+"×";
+  $("photoPause").textContent=simPaused?"Resume time":"Pause time";
+}
+function enterPhotoMode(){
+  if(photoMode)return;
+  photoState={wasFree:freeMode,uiHidden:document.body.classList.contains("ui-hidden"),follow,simTime,simRate,simPaused,
+    view:{az:view.az,el:view.el,dist:view.dist,goal:view.goal,t:view.t.clone()},
+    freePos:freePos.clone(),freeVelocity:freeVelocity.clone(),freeYaw,freePitch,freeSpeed,
+    fov:cam.fov,exposure:renderer.toneMappingExposure,rotationOrder:cam.rotation.order,roll:photoRoll};
+  if(!freeMode)setFreeCamera(true);
+  photoMode=true;simPaused=true;document.body.classList.add("photo-mode","ui-hidden");setPhotoObjectsVisible(false);
+  updatePhotoPanel();wakePhotoPanel();
+}
+function exitPhotoMode(){
+  if(!photoMode)return;
+  const saved=photoState;photoMode=false;document.body.classList.remove("photo-mode");
+  setPhotoObjectsVisible(true);
+  if(freeMode!==saved.wasFree)setFreeCamera(saved.wasFree);
+  view.az=saved.view.az;view.el=saved.view.el;view.dist=saved.view.dist;view.goal=saved.view.goal;view.t.copy(saved.view.t);
+  freePos.copy(saved.freePos);freeVelocity.copy(saved.freeVelocity);freeYaw=saved.freeYaw;freePitch=saved.freePitch;freeSpeed=saved.freeSpeed;
+  follow=saved.follow;photoRoll=saved.roll;cam.fov=saved.fov;cam.rotation.order=saved.rotationOrder;renderer.toneMappingExposure=saved.exposure;cam.updateProjectionMatrix();
+  simTime=saved.simTime;simRate=saved.simRate;simPaused=saved.simPaused;$("timeRate").value=String(simRate);
+  document.body.classList.toggle("ui-hidden",saved.uiHidden);
+  if(follow)setFollow(true,saved.view.goal);else setFollow(false);
+  view.az=saved.view.az;view.el=saved.view.el;view.dist=saved.view.dist;view.goal=saved.view.goal;view.t.copy(saved.view.t);
+  updateTimeUI();clearTimeout(photoFadeTimer);photoState=null;
+}
+function capturePhoto(){
+  const panel=$("photoPanel"),button=$("photoCapture");panel.style.visibility="hidden";
+  renderer.render(scene,cam);
+  renderer.domElement.toBlob(blob=>{
+    panel.style.visibility="";wakePhotoPanel();
+    if(!blob){button.textContent="Capture failed";setTimeout(()=>button.textContent="Capture PNG",1800);return}
+    const url=URL.createObjectURL(blob),link=document.createElement("a");
+    link.href=url;link.download="orbit-watch-"+new Date().toISOString().replace(/[:.]/g,"-")+".png";
+    link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  },"image/png");
+}
+const photoPanel=$("photoPanel");
+photoPanel.addEventListener("pointerdown",wakePhotoPanel);photoPanel.addEventListener("input",wakePhotoPanel);
+$("photoOpen").addEventListener("click",enterPhotoMode);
+$("photoFov").addEventListener("input",e=>{cam.fov=+e.target.value;cam.updateProjectionMatrix();updatePhotoPanel()});
+$("photoRoll").addEventListener("input",e=>{photoRoll=+e.target.value;updatePhotoPanel()});
+$("photoExposure").addEventListener("input",e=>{renderer.toneMappingExposure=+e.target.value;updatePhotoPanel()});
+$("photoPause").addEventListener("click",()=>{simPaused=!simPaused;updatePhotoPanel();wakePhotoPanel()});
+$("photoCapture").addEventListener("click",capturePhoto);
 function isTyping(target){return target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))}
 addEventListener("keydown",e=>{
+  if(photoMode&&e.key=="Escape"){exitPhotoMode();e.preventDefault();return}
   if(isTyping(e.target))return;
+  if(e.key.toLowerCase()=="p"){if(!e.repeat)enterPhotoMode();e.preventDefault();return}
+  if(photoMode&&["f","h"].includes(e.key.toLowerCase())){e.preventDefault();return}
   if(e.key.toLowerCase()=="f"){if(!e.repeat)setFreeCamera(!freeMode);e.preventDefault();return}
   if(e.key.toLowerCase()=="h"){document.body.classList.toggle("ui-hidden");e.preventDefault();return}
   if(!freeMode)return;
@@ -708,12 +775,13 @@ function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/100
       if(hit<1){freePos.addScaledVector(freeStep,Math.max(0,hit-.015/Math.sqrt(stepSq)));freeNormal.subVectors(freePos,freeHitCenter).normalize();
         const inward=freeVelocity.dot(freeNormal);if(inward<0)freeVelocity.addScaledVector(freeNormal,-inward)}
       else freePos.add(freeStep)}
-    cam.position.copy(freePos);cam.rotation.order="YXZ";cam.rotation.set(freePitch,freeYaw,0,"YXZ");nd=Math.max(.0005,Math.min(.05,surface*.02));
+    cam.position.copy(freePos);cam.rotation.order="YXZ";cam.rotation.set(freePitch,freeYaw,photoMode?photoRoll*D2R:0,"YXZ");nd=Math.max(.0005,Math.min(.05,surface*.02));
   }else{
     if(autoRot&&!autoPause&&!have)view.az+=dt*.05;
     view.t.lerp(follow&&have?satV:ZERO,Math.min(1,dt*(follow?6:4)));view.dist+=(view.goal-view.dist)*Math.min(1,dt*4);
     nd=Math.max(.0005,view.dist*.002);cam.position.set(Math.sin(view.az)*Math.cos(view.el)*view.dist,Math.sin(view.el)*view.dist,Math.cos(view.az)*Math.cos(view.el)*view.dist).add(view.t);
     cam.lookAt(view.t)}
+  if(!freeMode&&photoMode)cam.rotation.z=photoRoll*D2R;
   if(Math.abs(cam.near-nd)>nd*.1){cam.near=nd;cam.updateProjectionMatrix()}
   if(t-timeUiT>250){timeUiT=t;updateTimeUI(ms)}
   stars.position.copy(cam.position);sky.position.copy(cam.position);updLabels();renderer.render(scene,cam)}
