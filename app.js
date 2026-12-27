@@ -161,8 +161,8 @@ function earthDetailTiles(body){
     Promise.all(urls.map(loadTex)).then(([d,n])=>{
       if(tiles.get(id)!==t){d.dispose();n.dispose();return}   // removed while loading
       t.tex=[d,n];
-      const mat=new THREE.ShaderMaterial({extensions:{derivatives:true},vertexShader:VS,fragmentShader:PFS,uniforms:Object.assign({},body.material.uniforms,{day:{value:d},night:{value:n},cl:{value:0}})});
-      t.mesh=new THREE.Mesh(new THREE.SphereGeometry(1.003,24,24,(lon0+180)*DEG,(lon1-lon0)*DEG,(90-lat1)*DEG,(lat1-lat0)*DEG),mat);
+      const mat=new THREE.ShaderMaterial({extensions:{derivatives:true},vertexShader:VS,fragmentShader:PFS,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,uniforms:Object.assign({},body.material.uniforms,{day:{value:d},night:{value:n},cl:{value:0}})});
+      t.mesh=new THREE.Mesh(new THREE.SphereGeometry(1.0002,24,24,(lon0+180)*DEG,(lon1-lon0)*DEG,(90-lat1)*DEG,(lat1-lat0)*DEG),mat);
       t.mesh.visible=t.used===stamp;group.add(t.mesh);
     }).catch(()=>{if(tiles.get(id)===t)tiles.delete(id)});
     return t;
