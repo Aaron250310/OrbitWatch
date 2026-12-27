@@ -138,7 +138,7 @@ void main(){
  if(atmH>0.){vec3 ray=normalize(w-cameraPosition);float tMax=length(w-cameraPosition);vec4 haze=scatter(cameraPosition,ray,tMax);
    if(earthLook>.5){float grazing=1.-max(mu,0.);haze.rgb*=.82;haze.a*=mix(.12,.72,pow(grazing,3.));}
    col=mix(col,haze.rgb,haze.a);}
- col=mix(col,col*vec3(.95,.3,.12)+vec3(.3,.07,.03),eclipse);gl_FragColor=vec4(col,1.);
+ col=mix(col,col*vec3(.95,.3,.12)+vec3(.45,.14,.06),eclipse);gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <encodings_fragment>
 }`;
