@@ -4,7 +4,7 @@ const CT="https://celestrak.org/",AUKM=149597870.7,LQ=location.search.includes("
 const DEBRIS=["cosmos-2251-debris","iridium-33-debris","fengyun-1c-debris","cosmos-1408-debris"];
 let sats=[],byId=new Map(),pos=new Float32Array(0),sel=-1,selM=-1,selS=-1,cursor=0,follow=false,autoRot=true,autoPause=false,focus=2,curKey="visual",pts=null,orbitLine=null,model=null;
 let simTime=Date.now(),simRate=1,simPaused=false,orbitsVisible=true,labelsVisible=true,beltsVisible=true,debrisVisible=true,auroraVisible=true;
-let photoMode=false,photoRoll=0,photoState=null,photoFadeTimer=0,watermarkEnabled=true,photoRealisticSky=true,photoMilkyWay=true,photoStarBrightness=100,photoSkyExposure=1;
+let sunDiskRadius=500;let photoMode=false,photoRoll=0,photoState=null,photoFadeTimer=0,watermarkEnabled=true,photoRealisticSky=true,photoMilkyWay=true,photoStarBrightness=100,photoSkyExposure=1;
 const orbitLines=[];
 function addOrbit(parent,line){parent.add(line);orbitLines.push(line);line.visible=orbitsVisible;return line}
 function removeOrbit(line){if(!line)return;line.parent&&line.parent.remove(line);const i=orbitLines.indexOf(line);if(i>=0)orbitLines.splice(i,1)}
@@ -99,7 +99,7 @@ vec4 scatter(vec3 ro,vec3 rd,float tMax){
  float alpha=1.-exp(-opticalDepth*k*(earthLook>.5?.4:.22));
  return vec4(radiance/max(opticalDepth,.0001)*(earthLook>.5?1.8:1.4),alpha);
 }`;
-const PFS=`uniform sampler2D day,night,clouds;uniform vec3 sun,scatterColor,center,sunsetColor;uniform float bump,ak,ns,cl,oc,radius,atmH,atmK,earthLook;varying vec2 u;varying vec3 n,w;
+const PFS=`uniform sampler2D day,night,clouds;uniform vec3 sun,scatterColor,center,sunsetColor;uniform float bump,ak,ns,cl,oc,radius,atmH,atmK,earthLook,eclipse;varying vec2 u;varying vec3 n,w;
 #define H atmH
 #define k atmK
 ${SCATTER_GLSL}
@@ -138,7 +138,7 @@ void main(){
  if(atmH>0.){vec3 ray=normalize(w-cameraPosition);float tMax=length(w-cameraPosition);vec4 haze=scatter(cameraPosition,ray,tMax);
    if(earthLook>.5){float grazing=1.-max(mu,0.);haze.rgb*=.82;haze.a*=mix(.12,.72,pow(grazing,3.));}
    col=mix(col,haze.rgb,haze.a);}
- gl_FragColor=vec4(col,1.);
+ col=mix(col,col*vec3(.95,.3,.12)+vec3(.3,.07,.03),eclipse);gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <encodings_fragment>
 }`;
@@ -147,7 +147,7 @@ function planetMat(o){return new THREE.ShaderMaterial({extensions:{derivatives:t
   center:{value:new THREE.Vector3()},radius:{value:o.radius||1},atmH:{value:o.H||0},atmK:{value:o.k||0},
   ringNormal:{value:new THREE.Vector3(0,1,0)},ringInner:{value:0},ringOuter:{value:1},ringEnabled:{value:0},ringMap:{value:dot},
   moonPos:{value:Array.from({length:8},()=>new THREE.Vector3())},moonRadius:{value:new Float32Array(8)},moonCount:{value:0},
-  bump:{value:o.bump||0},ak:{value:o.ak||0},ns:{value:o.night?1:0},cl:{value:o.clouds?1:0},oc:{value:o.ocean?1:0},earthLook:{value:o.earthLook||0}}})}
+  bump:{value:o.bump||0},ak:{value:o.ak||0},ns:{value:o.night?1:0},cl:{value:o.clouds?1:0},oc:{value:o.ocean?1:0},earthLook:{value:o.earthLook||0},eclipse:{value:0}}})}
 function enableRingShadow(material,mesh,inner,outer,normal){const u=material.uniforms;u.ringEnabled.value=1;u.ringInner.value=inner;u.ringOuter.value=outer;u.ringMap.value=mesh.material.uniforms.map.value;u.ringNormal.value.copy(normal)}
 const CLOUD_FS=`uniform sampler2D clouds;uniform vec3 sun;varying vec2 u;varying vec3 n;
 void main(){float cover=smoothstep(.08,.5,texture2D(clouds,u).r),dg=dot(normalize(n),normalize(sun));
@@ -247,7 +247,7 @@ void main(){vec3 rd=normalize(w-cameraPosition);float tMax=length(w-cameraPositi
  #include <encodings_fragment>
 }`}));m.userData.body=body;atmos.push(m);return m}
 const POLE=[[281.01,61.45],[272.76,67.16],null,[317.68,52.89],[268.06,64.5],[40.59,83.54],[257.31,-15.18],[299.36,43.46]]; // spin-axis RA/Dec (J2000)
-const PRM=[{bump:.02},{ak:1.1,atm:0xffcc88,H:.02,k:1},{ocean:1,night:1,clouds:1,bump:.006,ak:1,atm:0x5f9bff,H:.012,k:.9},{bump:.009,ak:.35,atm:0xd9a07a,H:.01,k:.35},
+const PRM=[{bump:.02},{ak:1.1,atm:0xffcc88,H:.02,k:1},{ocean:1,night:1,clouds:1,bump:0,ak:1,atm:0x5f9bff,H:.012,k:.9},{bump:.009,ak:.35,atm:0xd9a07a,H:.01,k:.35},
   {ak:.35,atm:0xcdb593,H:.012,k:.2},{ak:.35,atm:0xd9c08c,H:.012,k:.2},{ak:.6,atm:0x7fdfff,H:.02,k:.7},{ak:.6,atm:0x4a66ff,H:.02,k:.8,sunsetColor:[.7,.36,.48]}];
 const loc={};
 function disposeLocal(k){const g=loc[k];scene.remove(g);g.traverse(o=>{const ix=atmos.indexOf(o);if(ix>=0)atmos.splice(ix,1);if(o.geometry)o.geometry.dispose();const m=o.material;
@@ -410,7 +410,7 @@ function photoSkyTarget(){
     mesh.updateWorldMatrix(true,false);return{center:mesh.getWorldPosition(new THREE.Vector3()),radius}
   });
   const sunPosition=solar.visible?sunMesh.getWorldPosition(new THREE.Vector3()):cam.position.clone().addScaledVector(sv.clone().normalize(),18000),
-    sunRadius=solar.visible?sunMesh.geometry.parameters.radius:500;
+    sunRadius=solar.visible?sunMesh.geometry.parameters.radius:sunDiskRadius;
   let litCoverage=0;
   spheres.forEach(({center,radius})=>{
     const coverage=photoSphereCoverage(center,radius,tanH,tanV);if(!coverage)return;
@@ -839,7 +839,7 @@ updateTimeUI();
 
 /* ---------- loop ---------- */
 const satV=new THREE.Vector3(),velV=new THREE.Vector3(),upV=new THREE.Vector3(),xV=new THREE.Vector3(),sv=new THREE.Vector3(),mat=new THREE.Matrix4(),ZERO=new THREE.Vector3(),pp=[];
-const TIDAL_REF=new THREE.Vector3(0,0,1),tmp2=new THREE.Vector3(); // which exact texture meridian this points at is unverified; the tidal-lock behavior itself (same hemisphere always facing the planet) is correct
+const TIDAL_REF=new THREE.Vector3(1,0,0),tmp2=new THREE.Vector3(); // which exact texture meridian this points at is unverified; the tidal-lock behavior itself (same hemisphere always facing the planet) is correct
 let last=0,liveT=0,timeUiT=0;
 // Adaptive resolution: lower the render scale on slow machines, raise it back when there is headroom. Paused in photo mode.
 let adaptAvg=1/60,adaptTimer=0,adaptScale=Math.min(devicePixelRatio,1);
@@ -867,11 +867,11 @@ function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/100
     if(focus==5){const u=g.body.material.uniforms;u.ringNormal.value.set(0,1,0).applyQuaternion(g.tilt.quaternion).normalize();
       if(g.ring){g.ring.material.uniforms.sun.value.copy(sv);g.ring.getWorldPosition(g.ring.material.uniforms.center.value)}}
     if(g.aurora)g.aurora.forEach(a=>a.material.uniforms.time.value=t*.001);
-    sunGlow.position.copy(cam.position).addScaledVector(sv,18000);sunCore.position.copy(sunGlow.position);const a=g.mp.geometry.attributes.position;
+    sunGlow.position.copy(cam.position).addScaledVector(sv,18000);sunCore.position.copy(sunGlow.position);const sunAU=focus>=0&&pp[focus]?Math.max(.2,Math.hypot(pp[focus][0],pp[focus][1],pp[focus][2])):1;sunDiskRadius=18000*.00465/sunAU;sunCore.scale.setScalar(sunDiskRadius*6.25);const a=g.mp.geometry.attributes.position;
     g.moons.forEach((o,k)=>{moonVec(o.d,days,o.mesh.position);o.w.copy(o.mesh.position).applyQuaternion(g.tilt.quaternion);
       // nearly every moon in our table is tidally locked to its planet in reality, so the same hemisphere always faces inward
       o.mesh.quaternion.setFromUnitVectors(TIDAL_REF,xV.copy(o.mesh.position).normalize().negate());
-      if(o.mesh.material.uniforms)o.mesh.material.uniforms.sun.value.copy(sv);a.setXYZ(k,o.mesh.position.x,o.mesh.position.y,o.mesh.position.z)});
+      if(o.mesh.material.uniforms&&o.mesh.material.uniforms.eclipse){const L=sv.length(),d=o.w.dot(sv)/L,along=-d,perp=Math.sqrt(Math.max(0,o.w.lengthSq()-d*d)),mr=o.mesh.geometry.parameters.radius;o.mesh.material.uniforms.eclipse.value=focus==2&&along>0?1-THREE.MathUtils.smoothstep(perp,1-mr,1+mr):0}if(o.mesh.material.uniforms)o.mesh.material.uniforms.sun.value.copy(sv);a.setXYZ(k,o.mesh.position.x,o.mesh.position.y,o.mesh.position.z)});
     const bu=g.body.material.uniforms;bu.moonCount.value=Math.min(g.moons.length,8);g.moons.forEach((o,k)=>{if(k<8){bu.moonPos.value[k].copy(o.w);bu.moonRadius.value[k]=o.mesh.geometry.parameters.radius}});a.needsUpdate=true;g.rv.forEach(o=>o.w.copy(o.mesh.position).applyQuaternion(g.tilt.quaternion));
     if(selM>=0){satV.copy(g.moons[selM].w);have=true}
     if(selR>=0){const onMoon=g.mrv.find(x=>x.k==selR),o=g.rv.find(x=>x.k==selR)||onMoon;
