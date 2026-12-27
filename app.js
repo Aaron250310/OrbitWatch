@@ -142,48 +142,6 @@ void main(){
  #include <tonemapping_fragment>
  #include <encodings_fragment>
 }`;
-// Sharper Earth: NASA GIBS 500m tiles near the camera (opt-in with ?hires). The 8K maps stay as the base.
-const HIRES=location.search.includes("hires")&&!LQ,DEG=Math.PI/180,GIBS="https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/";
-const GIBS_DAY=GIBS+"BlueMarble_NextGeneration/default/500m/",GIBS_NIGHT=GIBS+"VIIRS_Black_Marble/default/2016-01-01/500m/";
-const GIBS_W=[2,3,5,10,20,40,80,160],GIBS_H=[1,2,3,5,10,20,40,80]; // 500m TileMatrixSet, levels 0-7
-const DETAIL=[[4,5,30],[2,6,18],[1.3,7,12]],TILE_BUDGET=240; // [max camera distance in Earth radii, level, patch radius in degrees]
-let earthDetail=null;
-const tileDir=(lat,lon)=>{const th=(90-lat)*DEG,ph=(lon+180)*DEG;return new THREE.Vector3(-Math.cos(ph)*Math.sin(th),Math.cos(th),Math.sin(ph)*Math.sin(th))};
-function earthDetailTiles(body){
-  const group=new THREE.Group(),tiles=new Map(),texP=new Map(),loader=new THREE.TextureLoader().setCrossOrigin("anonymous");
-  let key="",stamp=0;
-  body.add(group);
-  const loadTex=url=>{if(!texP.has(url))texP.set(url,new Promise((ok,fail)=>loader.load(url,t=>{t.anisotropy=8;ok(t)},undefined,()=>{texP.delete(url);fail()})));return texP.get(url)};
-  const removeTile=(id,t)=>{tiles.delete(id);if(t.mesh){group.remove(t.mesh);t.mesh.geometry.dispose();t.mesh.material.dispose()}if(t.tex)t.tex.forEach(x=>x.dispose());t.urls.forEach(u=>texP.delete(u))};
-  const addTile=(id,z,r,c,W,H)=>{
-    const lat1=90-r*180/H,lat0=lat1-180/H,lon0=-180+c*360/W,lon1=lon0+360/W,urls=[GIBS_DAY+z+"/"+r+"/"+c+".jpeg",GIBS_NIGHT+z+"/"+r+"/"+c+".png"],t={mesh:null,used:stamp,urls,tex:null};
-    tiles.set(id,t);
-    Promise.all(urls.map(loadTex)).then(([d,n])=>{
-      if(tiles.get(id)!==t){d.dispose();n.dispose();return}   // removed while loading
-      t.tex=[d,n];
-      const mat=new THREE.ShaderMaterial({extensions:{derivatives:true},vertexShader:VS,fragmentShader:PFS,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,uniforms:Object.assign({},body.material.uniforms,{day:{value:d},night:{value:n},cl:{value:0}})});
-      t.mesh=new THREE.Mesh(new THREE.SphereGeometry(1.0002,24,24,(lon0+180)*DEG,(lon1-lon0)*DEG,(90-lat1)*DEG,(lat1-lat0)*DEG),mat);
-      t.mesh.visible=t.used===stamp;group.add(t.mesh);
-    }).catch(()=>{if(tiles.get(id)===t)tiles.delete(id)});
-    return t;
-  };
-  return{update(cam,active){
-    group.visible=active;if(!active)return;
-    body.updateWorldMatrix(true,false);
-    const local=body.worldToLocal(cam.position.clone()),dist=local.length(),cfg=DETAIL.find(d=>dist<=d[0]);
-    if(!cfg){for(const[id,t]of[...tiles])removeTile(id,t);key="";return}
-    const[,z,P]=cfg,W=GIBS_W[z],H=GIBS_H[z],dv=local.normalize(),lat=Math.asin(dv.y)/DEG,lon=((Math.atan2(dv.z,-dv.x)/DEG+360)%360)-180;
-    const k=z+":"+Math.round(lat*4)+":"+Math.round(lon*4);
-    if(k===key)return;key=k;stamp++;
-    const center=tileDir(lat,lon),cosP=Math.cos(P*DEG);
-    for(let r=0;r<H;r++)for(let c=0;c<W;c++){
-      if(tileDir(90-(r+.5)*180/H,-180+(c+.5)*360/W).dot(center)<cosP)continue;
-      const id=z+"/"+r+"/"+c,t=tiles.get(id)||addTile(id,z,r,c,W,H);t.used=stamp;
-    }
-    for(const t of tiles.values())if(t.mesh)t.mesh.visible=t.used===stamp;
-    if(tiles.size>TILE_BUDGET)[...tiles].filter(([,t])=>t.used<stamp).sort((a,b)=>a[1].used-b[1].used).slice(0,tiles.size-TILE_BUDGET).forEach(([id,t])=>removeTile(id,t));
-  }};
-}
 function planetMat(o){return new THREE.ShaderMaterial({extensions:{derivatives:true},vertexShader:VS,fragmentShader:PFS,uniforms:{
   day:{value:tex(o.day)},night:{value:tex(o.night||o.day)},clouds:{value:tex(o.clouds||o.day)},sun:{value:new THREE.Vector3(1,0,0)},scatterColor:{value:new THREE.Color(o.atm||0x6fa8ff)},sunsetColor:{value:new THREE.Vector3(...(o.sunsetColor||[1,.45,.25]))},
   center:{value:new THREE.Vector3()},radius:{value:o.radius||1},atmH:{value:o.H||0},atmK:{value:o.k||0},
@@ -300,7 +258,7 @@ function getLocal(i){
   if(POLE[i]){const ra=POLE[i][0]*D2R,de=POLE[i][1]*D2R,x=Math.cos(de)*Math.cos(ra),y=Math.cos(de)*Math.sin(ra),z=Math.sin(de);
     tilt.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(x,-y*.3978+z*.9175,-(y*.9175+z*.3978)).normalize())}
   const body=new THREE.Mesh(new THREE.SphereGeometry(1,160,96),planetMat(Object.assign({day:TP(i==2?r+"earth_daymap.jpg":LQ?B[i][2]:HI[i])},P,i==2?{night:TP(r+"earth_nightmap.jpg"),clouds:TP(r+"earth_clouds.jpg"),earthLook:1}:{})));
-  g.body=body;tilt.add(body);if(i==2&&HIRES)earthDetail=earthDetailTiles(body);if(i==2){g.cloud=earthCloudShell(body.material.uniforms.clouds.value);tilt.add(g.cloud);
+  g.body=body;tilt.add(body);if(i==2){g.cloud=earthCloudShell(body.material.uniforms.clouds.value);tilt.add(g.cloud);
     g.aurora=[1,-1].flatMap(sign=>[0,1,2].map(index=>auroraRibbon(body,sign,index)));g.aurora.forEach(a=>{a.visible=auroraVisible;body.add(a)})}
   if(i==5){g.ring=ring(1.15,2.41,1,1);tilt.add(g.ring);enableRingShadow(body.material,g.ring,1.15,2.41,new THREE.Vector3(0,1,0))}if(P.H)tilt.add(halo(P.H,P.atm,P.k,body,9));
   g.mrv=[]; // surface markers parented to a moon (e.g. Apollo/Chandrayaan on the Moon), collected across all of this planet's moons
@@ -883,9 +841,20 @@ updateTimeUI();
 const satV=new THREE.Vector3(),velV=new THREE.Vector3(),upV=new THREE.Vector3(),xV=new THREE.Vector3(),sv=new THREE.Vector3(),mat=new THREE.Matrix4(),ZERO=new THREE.Vector3(),pp=[];
 const TIDAL_REF=new THREE.Vector3(0,0,1),tmp2=new THREE.Vector3(); // which exact texture meridian this points at is unverified; the tidal-lock behavior itself (same hemisphere always facing the planet) is correct
 let last=0,liveT=0,timeUiT=0;
-function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/1000||.016);last=t;
+// Adaptive resolution: lower the render scale on slow machines, raise it back when there is headroom. Paused in photo mode.
+let adaptAvg=1/60,adaptTimer=0,adaptScale=Math.min(devicePixelRatio,1);
+function adaptResolution(dt){
+  adaptAvg=adaptAvg*.95+dt*.05;adaptTimer+=dt;
+  if(photoMode||adaptTimer<1.5)return;
+  adaptTimer=0;
+  const top=Math.min(devicePixelRatio,1);let next=adaptScale;
+  if(adaptAvg>1/42&&adaptScale>.5)next=Math.max(.5,adaptScale-.1);
+  else if(adaptAvg<1/56&&adaptScale<top)next=Math.min(top,adaptScale+.05);
+  if(next!==adaptScale){adaptScale=next;renderer.setPixelRatio(next);renderer.setSize(innerWidth,innerHeight)}
+}
+function frame(t){requestAnimationFrame(frame);const dt=Math.min(.1,(t-last)/1000||.016);last=t;adaptResolution(dt);
   if(!simPaused)simTime+=dt*1000*simRate;
-  const now=new Date(simTime),ms=simTime,days=ms/864e5-10957.5,T=days/36525,sun=sunInfo(ms),gm=satellite.gstime(now);let have=false;if(earthDetail)earthDetail.update(cam,focus==2&&!solar.visible);
+  const now=new Date(simTime),ms=simTime,days=ms/864e5-10957.5,T=days/36525,sun=sunInfo(ms),gm=satellite.gstime(now);let have=false; 
   if(solar.visible)dwarfMeshes.forEach(m=>{const p=kep2(m.userData.dw,days);m.position.set(p[0]*S,p[2]*S,-p[1]*S)});
   for(let i=0;i<8;i++){const p=pp[i]=kep(B[i][4],T);if(solar.visible){sm[i].position.set(p[0]*S,p[2]*S,-p[1]*S);sm[i].rotation.y=ms/36e5/B[i][3]*6.2832;sm[i].material.uniforms.sun.value.copy(sm[i].position).normalize().negate();sm[i].material.uniforms.center.value.copy(sm[i].position)}}
   if(solar.visible&&solarRing){const su=sm[5].material.uniforms,ru=solarRing.material.uniforms;ru.sun.value.copy(su.sun.value);ru.center.value.copy(sm[5].position)}
